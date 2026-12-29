@@ -10,7 +10,9 @@ Finds FLACs that were made from MP3 or AAC files, shows their spectrum, converts
 
 ## Get the apps
 
-Push this folder to a GitHub repository. The "Build apps" run under Actions builds and tests the Windows and Mac apps. Open the finished run and download them under Artifacts. To build for the computer you are on, run `python -m pip install pyinstaller pillow`, then `python build.py`.
+Download them from the [latest release](https://github.com/bhargavkaranam1/Music-Cleaner/releases/latest).
+
+Every push builds and tests the Windows and Mac apps. Pushing a version tag such as `v0.1.0` also publishes them as a release. To build for the computer you are on, run `python -m pip install pyinstaller pillow`, then `python build.py`.
 
 The apps are not signed, so the first start needs one extra step:
 
