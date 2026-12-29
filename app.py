@@ -75,6 +75,7 @@ class App:
             button = ttk.Button(bar, text=text, command=action)
             button.pack(side="right", padx=(px(8), 0))
             self.tick_buttons.append(button)
+        self.keep_all_button = ttk.Button(bar, text="Keep all", command=self.keep_all)  # shown under the Check filter
 
         footer = ttk.Frame(window, padding=(px(24), px(16)))
         footer.pack(side="bottom", fill="x")
@@ -253,6 +254,11 @@ class App:
         enable(self.delete_button, reviewable)
         for button in self.tick_buttons:
             enable(button, not self.busy and any(v in TICKABLE for v in verdicts))
+        enable(self.keep_all_button, not self.busy and mc.CHECK in verdicts)
+        if self.tab.get() == mc.CHECK:
+            self.keep_all_button.pack(side="right", padx=(self.px(8), 0))
+        else:
+            self.keep_all_button.pack_forget()
         if self.table.get_children():
             self.empty.place_forget()
         else:
@@ -448,6 +454,13 @@ class App:
         neighbour = self.next_after(row)
         self.settle(row, KEPT, "You chose to keep this FLAC")
         self.leave(row, neighbour)
+
+    def keep_all(self):
+        rows = [row for row, song in self.songs.items() if song.verdict == mc.CHECK]
+        for row in rows:
+            self.settle(row, KEPT, "You chose to keep this FLAC")
+        self.leave(self.shown, None)
+        self.status["text"] = f"Kept {files(len(rows))}, nothing has been changed"
 
     def convert_one(self):
         song = self.songs[self.shown]
