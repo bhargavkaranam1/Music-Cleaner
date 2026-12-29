@@ -1,0 +1,29 @@
+# Music Cleaner
+
+Finds FLACs that were made from MP3 or AAC files, shows their spectrum, converts them to 320 kbps MP3 with their tags, and removes the fake FLAC.
+
+## Verdicts
+
+- **Likely fake**: an MP3 or AAC encoding pattern was found. Ticked for you.
+- **Check**: the treble stops sharply, or there is too little to judge. Look at the spectrum and listen before you convert.
+- **Looks original**: no traces found. Fakes made from Ogg Vorbis or Opus, and some resampled AAC ones, can be missed.
+
+## Get the apps
+
+Push this folder to a GitHub repository. The "Build apps" run under Actions builds and tests the Windows and Mac apps. Open the finished run and download them under Artifacts. To build for the computer you are on, run `python -m pip install pyinstaller pillow`, then `python build.py`.
+
+The apps are not signed, so the first start needs one extra step:
+
+- Windows: "More info", then "Run anyway"
+- Mac: try to open it once, then System Settings > Privacy & Security > "Open Anyway"
+
+The apps include [FFmpeg](https://ffmpeg.org), which has its own (GPL) license.
+
+## Run from source
+
+Needs Python 3.10 or newer.
+
+- Windows: `py -m venv .venv`, `.venv\Scripts\python -m pip install -r requirements.txt`, `.venv\Scripts\python app.py`
+- Mac (Python from python.org): `python3 -m venv .venv`, `.venv/bin/python -m pip install -r requirements.txt`, `.venv/bin/python app.py`
+
+Self-check: `python test_music_cleaner.py`

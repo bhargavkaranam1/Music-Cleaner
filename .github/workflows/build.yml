@@ -1,0 +1,44 @@
+name: Build apps
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, name: Music-Cleaner-Windows, app: "dist/Music Cleaner.exe"}
+          - {os: macos-15, name: Music-Cleaner-Mac-Apple-Silicon, app: "dist/Music Cleaner.app/Contents/MacOS/Music Cleaner"}
+          - {os: macos-15-intel, name: Music-Cleaner-Mac-Intel, app: "dist/Music Cleaner.app/Contents/MacOS/Music Cleaner"}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: python -m pip install -r requirements.txt pyinstaller pillow
+      - run: python test_music_cleaner.py
+      - run: python build.py
+      - name: Test the finished app
+        run: |
+          "$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" -v error -f lavfi -i anoisesrc=d=20 -ac 2 song.flac
+          "${{ matrix.app }}" --self-test song.flac || true
+          cat song.txt
+          grep -q '^ok' song.txt
+      - name: Zip the Mac app
+        if: runner.os == 'macOS'
+        run: ditto -c -k --keepParent "dist/Music Cleaner.app" "dist/${{ matrix.name }}.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ runner.os == 'macOS' && format('dist/{0}.zip', matrix.name) || 'dist/Music Cleaner.exe' }}
+          if-no-files-found: error
