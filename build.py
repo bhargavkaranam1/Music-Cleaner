@@ -9,7 +9,7 @@ import PyInstaller.__main__
 
 PyInstaller.__main__.run([
     "app.py", "--name", "Music Cleaner", "--windowed", "--noconfirm", "--clean",
-    "--icon", "icon.png", "--add-data", f"icon.png{os.pathsep}.",
+    "--icon", "icon.png", "--add-data", f"ui.html{os.pathsep}.",
     # one file is easiest to share on Windows; a Mac .app is already a single item
     "--onedir" if sys.platform == "darwin" else "--onefile",
 ])

@@ -1,0 +1,811 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'unsafe-eval'">
+<title>Music Cleaner</title>
+<style>
+/* Corners are concentric: panel 20, less its 8 gap = card 12, less its 4 gap = control 8. Record sleeves stay nearly square at 4. */
+@property --tint { syntax: "<color>"; inherits: true; initial-value: #2b2b30; }  /* registered, so it can glide from cover to cover */
+:root {
+  --shine: linear-gradient(rgba(255, 255, 255, .07), rgba(255, 255, 255, 0));
+  --page: #0b0b0c; --panel: #151516; --card: #1c1c1e; --raised: #262628; --hover: #2e2e31;
+  --line: rgba(255, 255, 255, .07); --lit: inset 0 1px 0 rgba(255, 255, 255, .06);
+  --text: #ededee; --second: #a7a7ac; --muted: #8c8c92;
+  --amber: #e0a43a; --red: #ec6a6e; --green: #4cc38a; --ink: #171717;
+  --ease: cubic-bezier(.22, 1, .36, 1);
+  --sans: "Segoe UI Variable Text", "Segoe UI", -apple-system, "Helvetica Neue", sans-serif;
+  --display: "Segoe UI Variable Display", "Segoe UI", -apple-system, "Helvetica Neue", sans-serif;
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; }
+body { transition: --tint 700ms var(--ease); background: var(--page); color: var(--text); font: 400 14px/20px var(--sans); overflow: hidden; user-select: none; -webkit-user-select: none; cursor: default; -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: inherit; }
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+[hidden] { display: none !important; }
+svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.cut-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.number { font-variant-numeric: tabular-nums; }
+
+.app > * { animation: rise 420ms var(--ease) backwards; }
+.app > :nth-child(2) { animation-delay: 50ms; }
+.app > :nth-child(3) { animation-delay: 100ms; }
+.app { height: 100%; padding: 16px; display: grid; gap: 12px; grid-template-columns: 216px minmax(0, 1fr) clamp(344px, 34vw, 600px); }
+.panel { background: var(--panel); border-radius: 20px; box-shadow: var(--lit); min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
+
+.button { height: 36px; padding: 0 16px; border-radius: 8px; background: var(--shine) var(--raised); box-shadow: var(--lit), 0 0 0 1px var(--line); white-space: nowrap; font-weight: 500; text-align: center; transition: background-color 140ms var(--ease), color 140ms var(--ease), transform 140ms var(--ease); }
+.button:hover { background-color: var(--hover); }
+.button:active { transform: scale(.98); }
+.button.main { background: linear-gradient(rgba(23, 23, 26, 0), rgba(23, 23, 26, .13)) #f4f4f5; color: var(--ink); box-shadow: none; font-weight: 600; }
+.button.main:hover { background-color: #fff; }
+.button.danger { background: none; box-shadow: none; color: var(--red); }
+.button.danger:hover { background: rgba(236, 106, 110, .12); }
+.button:disabled, .button.main:disabled { background: var(--card); color: #67676c; box-shadow: 0 0 0 1px var(--line); transform: none; }
+.button.danger:disabled { background: none; color: #67676c; box-shadow: none; }
+
+.dot { width: 8px; height: 8px; border-radius: 4px; flex: none; }
+.dot[data-v="Likely fake"] { background: var(--red); }
+.dot[data-v="Check"] { box-shadow: inset 0 0 0 1.5px var(--amber); }
+.dot[data-v="Waiting"] { background: #3f3f44; }
+/* three small bars that move only while this very song is being worked on */
+.bars { width: 12px; height: 12px; margin: 0 -2px; flex: none; display: flex; align-items: flex-end; gap: 2px; }
+.bars i { flex: 1; height: 100%; border-radius: 1px; background: var(--amber); transform-origin: bottom; animation: level 900ms ease-in-out infinite alternate; }
+.bars i:nth-child(2) { animation-duration: 640ms; animation-delay: -300ms; }
+.bars i:nth-child(3) { animation-duration: 760ms; animation-delay: -500ms; }
+@keyframes level { from { transform: scaleY(.25); } to { transform: scaleY(1); } }
+.row.waiting .sleeve, .row.waiting .name { opacity: .55; }
+.row .sleeve, .row .name { transition: opacity 320ms var(--ease); }
+.dot[data-v="Looks original"] { background: #6b6b71; }
+.dot[data-v="Error"] { box-shadow: inset 0 0 0 1.5px var(--red); }
+.dot[data-v="Converted"], .dot[data-v="Kept"], .dot[data-v="Done"] { background: var(--green); }
+.dot[data-v="Deleted"] { box-shadow: inset 0 0 0 1.5px var(--muted); }
+
+/* Sidebar */
+.side { padding: 8px; }
+.brand { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 12px; font: 600 15px/20px var(--display); }
+.source { background: var(--card); border-radius: 12px; box-shadow: var(--lit); padding: 12px 4px 4px; margin-bottom: 16px; }
+.source b { display: block; font-weight: 600; padding: 0 8px; }
+.source small { display: block; color: var(--muted); font-size: 12px; line-height: 16px; padding: 0 8px; margin-bottom: 12px; }
+.source .button { width: 100%; }
+.tab { width: 100%; height: 36px; border-radius: 12px; padding: 0 12px; display: flex; align-items: center; gap: 10px; color: var(--second); margin-bottom: 2px; transition: background-color 140ms var(--ease), color 140ms var(--ease); }
+.tab i { width: 18px; display: grid; place-items: center; flex: none; }
+.tab span { margin-left: auto; font-size: 13px; color: var(--muted); }
+.tab:hover { color: var(--text); background: rgba(255, 255, 255, .03); }
+.tab[aria-current="true"] { color: var(--text); background: none; }
+#tabs { position: relative; }
+#tabs .tab { position: relative; }
+.slide { position: absolute; left: 0; right: 0; top: 0; height: 36px; border-radius: 12px; background: var(--shine) var(--raised); box-shadow: var(--lit); transition: transform 280ms var(--ease); }
+.tab.apart { margin-top: 14px; }
+.status { margin-top: auto; padding: 12px; color: var(--muted); font-size: 12px; line-height: 16px; user-select: text; -webkit-user-select: text; }
+
+/* Songs */
+.songs::before { content: ""; position: absolute; inset: 0 0 auto; height: 220px; border-radius: 20px 20px 0 0; background: linear-gradient(var(--tint), transparent); opacity: .3; pointer-events: none; }
+.songs > * { position: relative; }
+.head { display: flex; align-items: flex-end; gap: 16px; padding: 24px 24px 20px; }
+.head div { flex: 1; min-width: 0; }
+h1 { font: 600 28px/36px var(--display); letter-spacing: -.01em; }
+.head p { color: var(--second); margin-top: 2px; }
+.columns { display: flex; align-items: center; gap: 12px; height: 36px; padding: 0 24px; color: var(--muted); font-size: 12px; box-shadow: inset 0 -1px 0 var(--line); flex: none; }
+.columns button { display: flex; align-items: center; gap: 12px; border-radius: 4px; white-space: nowrap; }
+.columns .fact { margin-left: auto; }
+.columns button:hover { color: var(--text); }
+.box { width: 18px; height: 18px; border-radius: 5px; box-shadow: inset 0 0 0 1.5px #5d5d63; display: grid; place-items: center; flex: none; color: transparent; transition: background-color 140ms var(--ease), box-shadow 140ms var(--ease); }
+.box svg { stroke-width: 2; }
+.box .tick { stroke-dasharray: 11; stroke-dashoffset: 11; transition: stroke-dashoffset 200ms var(--ease); }
+.box.on .tick { stroke-dashoffset: 0; }
+.box.on, .box.some { background: var(--amber); box-shadow: none; color: var(--ink); }
+.box .dash, .box.some .tick { display: none; }
+.box.some .dash { display: block; }
+.scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 0 68px 8px; scrollbar-gutter: stable; }
+.scroll:focus-visible { outline: none; }
+.scroll:focus-visible .pick { box-shadow: inset 0 0 0 2px var(--amber); }
+.scroll::-webkit-scrollbar { width: 8px; }
+.scroll::-webkit-scrollbar-track { margin: 8px 0 60px; }
+.scroll::-webkit-scrollbar-thumb { background: #3b3b3f; border: 2px solid var(--panel); border-radius: 4px; }
+.scroll::-webkit-scrollbar-thumb:hover { background: #56565b; }
+.rows { position: relative; }
+.row { position: absolute; left: 0; right: 0; height: 56px; padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px; transition: background-color 140ms var(--ease), transform 260ms var(--ease), opacity 160ms var(--ease); }
+.row:hover { background: rgba(255, 255, 255, .03); }
+.row[aria-selected="true"]:hover { background: none; }
+.pick { position: absolute; left: 0; right: 0; height: 56px; border-radius: 12px; background: var(--shine) var(--raised); transition: transform 220ms var(--ease), opacity 160ms var(--ease); }
+.row.fresh { animation: appear 240ms var(--ease); }
+.row.leaving { opacity: 0; pointer-events: none; }
+.row .box { position: relative; }
+.row .box::after { content: ""; position: absolute; inset: -19px -13px -19px -16px; }
+.row .box.none { visibility: hidden; }
+.sleeve { background: var(--card); border-radius: 4px; overflow: hidden; position: relative; flex: none; display: grid; place-items: center; color: #5d5d63; }
+.sleeve img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: appear 280ms var(--ease); }
+.sleeve::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); }
+.row .sleeve { width: 40px; height: 40px; }
+.row .name { flex: 1; min-width: 0; }
+.row .name b { display: block; font-weight: 500; }
+.row .name small { display: block; font-size: 13px; line-height: 18px; color: var(--second); }
+.songs { container-type: inline-size; overflow: hidden; }
+.fact { width: 108px; flex: none; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--second); }
+.columns .fact { font-size: 12px; color: inherit; }
+@container (max-width: 440px) { .fact { width: 8px; overflow: hidden; } .fact .cut-text { display: none; } .columns .fact { visibility: hidden; } }
+.time { width: 40px; flex: none; text-align: right; font-size: 13px; color: var(--muted); }
+.columns .time { font-size: 12px; }
+.nothing { pointer-events: none; position: absolute; inset: 132px 0 72px; display: grid; place-items: center; color: var(--muted); }
+
+.dock { position: absolute; left: 8px; right: 8px; bottom: 8px; height: 44px; padding: 4px; border-radius: 12px; background: #222224; box-shadow: var(--lit), 0 0 0 1px var(--line); z-index: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; overflow: hidden; }
+.dock > * { grid-row: 1; transition: opacity 200ms var(--ease), background-color 140ms var(--ease), transform 140ms var(--ease); }
+.dock:not(.busy) p, .dock.busy .button { opacity: 0; pointer-events: none; }
+#library { grid-column: 1; }
+#convert { grid-column: 2; }
+#left { float: right; color: var(--muted); }
+.dock p { grid-column: 1 / 3; align-self: center; padding: 0 12px; color: var(--second); }
+.songs::after { content: ""; position: absolute; inset: auto 0 0; height: 80px; background: linear-gradient(rgba(21, 21, 22, 0), var(--panel) 28px); pointer-events: none; }
+.track { position: absolute; left: 12px; right: 12px; bottom: 5px; height: 2px; border-radius: 1px; background: linear-gradient(90deg, #b87a22, #f2c46b); transform-origin: left; transform: scaleX(0); }
+.dock .track { transition: transform 1600ms cubic-bezier(.3, .6, .5, 1), opacity 300ms var(--ease); }
+.dock:not(.busy) .track { transition-duration: 300ms; }
+.dock:not(.busy) .track { opacity: 0; }
+
+/* Review */
+.review { padding: 8px; gap: 8px; background: linear-gradient(var(--tint), var(--panel) 420px) var(--panel); }
+.review .song { background: linear-gradient(rgba(255, 255, 255, .09), rgba(255, 255, 255, .04)); }
+.review .song p { color: rgba(255, 255, 255, .8); }
+.review .song small { color: rgba(255, 255, 255, .72); }
+.card { background: var(--card); border-radius: 12px; box-shadow: var(--lit); }
+.song { display: flex; gap: 16px; align-items: center; height: 148px; flex: none; padding: 12px; user-select: text; -webkit-user-select: text; }
+.song .sleeve { width: 124px; height: 124px; }
+.song div:last-child { min-width: 0; }
+h2 { font: 600 19px/24px var(--display); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.song p { color: var(--second); }
+.song small { display: block; color: var(--muted); font-size: 12px; line-height: 16px; margin-top: 4px; }
+.proof { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 16px; }
+.verdict { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.verdict button { margin-left: auto; white-space: nowrap; font-weight: 400; font-size: 13px; color: var(--muted); border-radius: 4px; }
+.verdict button:hover { color: var(--text); }
+.why { color: var(--second); margin: 2px 0 12px; min-height: 40px; flex: none; user-select: text; -webkit-user-select: text; max-height: 80px; overflow-y: auto; white-space: pre-line; overflow-wrap: anywhere; }
+.plot { flex: 1; min-height: 0; position: relative; margin: 0 0 24px 32px; background: #0b0c0d; border-radius: 4px; }
+.plot img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 4px; animation: play 520ms var(--ease); }
+.plot em { animation: appear 300ms var(--ease); }
+.plot > * { transition: opacity 180ms var(--ease); }
+.plot.waiting > * { opacity: 0; }
+.plot.waiting > img { opacity: .35; }
+.plot.waiting > .message { opacity: 1; }
+.plot.bare { margin: 0; }
+.plot .message { animation: appear 240ms var(--ease); }
+.plot em { position: absolute; font-style: normal; font-size: 12px; line-height: 12px; color: var(--muted); }
+.plot .message { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px; color: var(--muted); }
+.ceiling { position: absolute; left: 0; right: 0; height: 2px; margin-top: -1px; background: var(--amber); }
+.ceiling { transform-origin: left; animation: draw 520ms var(--ease); }
+.ceiling span { animation: appear 260ms var(--ease) 300ms backwards; position: absolute; right: 0; bottom: 6px; margin-right: 8px; padding: 0 8px; border-radius: 4px; font-size: 13px; font-weight: 500; line-height: 22px; color: var(--ink); background: var(--amber); white-space: nowrap; }
+.ceiling.low span { bottom: auto; top: 8px; }
+.actions { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; padding: 4px; }
+.actions .button { padding: 0; }
+.empty h2, .empty #verdict { color: var(--muted); font-weight: 400; font-size: 14px; line-height: 20px; }
+.empty .plot { background: none; }
+
+/* First screen */
+.welcome { position: absolute; inset: 16px; background: linear-gradient(165deg, #1b4a4c, #17292c 28%, var(--panel) 62%); border-radius: 20px; box-shadow: var(--lit); display: grid; place-items: center; transition: opacity 260ms var(--ease), visibility 260ms; }
+.welcome.gone { opacity: 0; visibility: hidden; pointer-events: none; }
+.welcome > div { width: min(760px, 100% - 64px); }
+.welcome h1 { font-size: 36px; line-height: 44px; letter-spacing: -.02em; max-width: 560px; }
+.welcome p { color: rgba(255, 255, 255, .78); font-size: 15px; line-height: 24px; margin: 12px 0 24px; max-width: 540px; text-wrap: pretty; }
+.welcome .button { height: 40px; padding: 0 20px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 40px; }
+.pair figure { background: rgba(255, 255, 255, .06); border-radius: 12px; box-shadow: var(--lit); padding: 8px; }
+.pair canvas { width: 100%; height: 160px; border-radius: 4px; display: block; }
+.pair figcaption { padding: 8px 4px 4px; color: var(--second); font-size: 13px; line-height: 18px; }
+.pair figcaption b { display: block; color: var(--text); font-weight: 600; }
+
+@media (max-height: 640px) { .welcome .pair { margin-top: 24px; } .welcome .pair canvas { height: 112px; } }
+
+dialog { position: fixed; inset: 0; margin: auto; width: 440px; border: 0; border-radius: 20px; padding: 8px; background: #1f1f21; color: inherit; box-shadow: var(--lit), 0 0 0 1px var(--line), 0 24px 64px rgba(0, 0, 0, .5); }
+dialog.wide { width: 680px; }
+dialog, dialog::backdrop { opacity: 0; transition: opacity 180ms var(--ease), transform 220ms var(--ease), display 220ms allow-discrete, overlay 220ms allow-discrete; }
+dialog { transform: translateY(8px); }
+dialog::backdrop { background: rgba(0, 0, 0, .55); }
+dialog[open], dialog[open]::backdrop { opacity: 1; transform: none; }
+@starting-style { dialog[open], dialog[open]::backdrop { opacity: 0; } dialog[open] { transform: translateY(8px); } }
+dialog h2 { padding: 16px 16px 0; }
+dialog p { padding: 8px 16px 20px; color: var(--second); white-space: pre-line; overflow-wrap: anywhere; }
+dialog .pair { margin: 0 0 16px; }
+dialog .pair figure { background: #29292b; }
+dialog footer { display: flex; justify-content: flex-end; gap: 8px; padding: 8px; }
+@keyframes play { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes draw { from { transform: scaleX(0); } }
+@keyframes appear { from { opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="note" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+  <symbol id="mark" viewBox="0 0 24 24"><path d="M3 4h18" stroke="#e0a43a" stroke-width="2"/><path d="M4 20v-6M8 20V10M12 20V8.500M16 20v-9M20 20V9.500" stroke="#2f9c94" stroke-width="2"/></symbol>
+</svg>
+
+<div class="app" id="app" hidden>
+  <nav class="panel side" aria-label="Lists">
+    <div class="brand"><svg width="22" height="22"><use href="#mark"/></svg>Music Cleaner</div>
+    <div class="source"><b id="folder" class="cut-text"></b><small id="path" class="cut-text"></small><button class="button" id="rescan">Scan another folder</button></div>
+    <div id="tabs"><div class="slide" id="slide"></div></div>
+    <p class="status" id="status" role="status"></p>
+  </nav>
+
+  <main class="panel songs">
+    <header class="head"><div><h1 id="heading"></h1><p id="about" class="cut-text"></p></div><button class="button" id="keep-all">Keep all</button></header>
+    <div class="columns"><button id="tick-all" role="checkbox"><span class="box"></span><span class="number"></span></button><button id="clear">Untick all</button><span class="fact" id="fact"></span><span class="time">Length</span></div>
+    <div class="scroll" id="scroll" tabindex="0" role="listbox" aria-label="Songs"><div class="rows" id="rows"><div class="pick" id="pick"></div></div></div>
+    <div class="nothing" id="nothing"></div>
+    <div class="dock" id="dock"><p class="number"><span id="job"></span><span id="left"></span></p><button class="button" id="library">Add to MP3 library</button><button class="button main number" id="convert"></button><div class="track" id="track"></div></div>
+  </main>
+
+  <section class="panel review" aria-label="Selected song">
+    <div class="card song"><div class="sleeve" id="cover"></div><div><h2 id="title"></h2><p id="artist" class="cut-text"></p><p id="album" class="cut-text"></p><small id="meta"></small></div></div>
+    <div class="card proof">
+      <div class="verdict"><span class="dot" id="dot"></span><span id="verdict"></span><button id="help">How to read this</button></div>
+      <p class="why" id="why"></p>
+      <div class="plot" id="plot"></div>
+    </div>
+    <div class="card actions"><button class="button" id="convert-one" title="Convert to MP3">Convert</button><button class="button" id="keep">Keep FLAC</button><button class="button danger" id="delete">Delete</button></div>
+  </section>
+</div>
+
+<div class="welcome" id="welcome"><div>
+  <h1>Find the FLACs that were made from MP3s</h1>
+  <p>An MP3 throws away the highest sounds, and saving it as FLAC does not bring them back. Music Cleaner finds what is missing, and scanning only reads your files.</p>
+  <button class="button main" id="choose">Choose a music folder</button>
+  <div class="pair"></div>
+</div></div>
+
+<dialog id="ask" aria-labelledby="ask-title"><h2 id="ask-title"></h2><p id="ask-text"></p><footer><button class="button" id="ask-no">Cancel</button><button class="button main" id="ask-yes"></button></footer></dialog>
+<dialog id="guide" class="wide" aria-labelledby="guide-title"><h2 id="guide-title">How to read the spectrum</h2>
+  <p>Time runs left to right, and higher sounds sit higher up. An MP3 source ends in a flat edge with black above it: near 16 kHz at 128 kbps, 19 kHz at 192 to 256 and 20 kHz at 320. Some real masters are cut too, so listen before you decide.</p>
+  <div class="pair"></div><footer><button class="button main" id="guide-close">Close</button></footer></dialog>
+
+<script>
+const $ = id => document.getElementById(id)
+const FAKE = "Likely fake", CHECK = "Check", ORIGINAL = "Looks original", ERROR = "Error"
+const DONE = ["Converted", "Kept", "Deleted"], GONE = ["Converted", "Deleted"], WAITING = "Waiting"
+const ORDER = [FAKE, CHECK, ERROR, ORIGINAL, ...DONE, WAITING]
+const TICKABLE = [FAKE, CHECK, ORIGINAL, "Kept", "Converted"]  // all of these can go to the MP3 library
+const REPLACEABLE = [FAKE, CHECK]
+const TABS = [
+  ["All songs", ORDER, "Every song in this folder"],
+  [FAKE, [FAKE], "An MP3 or AAC pattern was found in these"],
+  [CHECK, [CHECK], "Unproven, so look and listen first"],
+  [ORIGINAL, [ORIGINAL], "No traces of MP3 or AAC found"],
+  ["Errors", [ERROR], "These could not be read or converted"],
+  ["Done", DONE, "Songs you have dealt with"]]
+const BIN = navigator.platform.startsWith("Mac") ? "Trash" : "Recycle Bin"
+const ROW = 56
+const TICK = '<svg class="tick" width="12" height="12" viewBox="0 0 12 12"><path d="M2.500 6.300 5 8.700l4.500-5"/></svg><svg class="dash" width="12" height="12" viewBox="0 0 12 12"><path d="M3 6h6"/></svg>'
+const NOTE = '<svg width="18" height="18"><use href="#note"/></svg>'
+
+let songs = new Map(), ticks = new Set(), tab = TABS[0], shown = null, place = 0, busy = false, list = []
+let untouched = false, began = 0  // untouched: until the person does something, the list follows the scan
+const rows = new Map(), covers = new Map(), art = new Map(), spectra = new Map(), working = new Set()
+const calm = matchMedia("(prefers-reduced-motion: reduce)")
+const api = () => window.pywebview.api
+const many = n => n === 1 ? "1 song" : n + " songs"
+const time = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0")
+
+const put = (node, text) => { if (node.textContent !== text) node.textContent = text }
+
+// Song names come from strangers' files: they only ever go in through textContent, never as HTML
+function el(tag, name, text) {
+  const node = document.createElement(tag)
+  if (name) node.className = name
+  if (text !== undefined) node.textContent = text
+  return node
+}
+
+function dot(verdict) {
+  const node = el("span", "dot")
+  node.dataset.v = verdict
+  return node
+}
+
+function bars() {
+  const node = el("span", "bars")
+  node.append(el("i"), el("i"), el("i"))
+  return node
+}
+
+// List
+
+function render(still) {
+  const all = [...songs.values()]
+  list = all.filter(s => tab[1].includes(s.verdict))
+  for (const node of document.querySelectorAll(".tab")) {
+    const [name, wanted] = TABS[node.dataset.i]
+    put(node.lastChild, String(all.filter(s => wanted.includes(s.verdict)).length))
+    node.setAttribute("aria-current", name === tab[0])
+    if (name === tab[0]) $("slide").style.transform = `translateY(${node.offsetTop}px)`
+  }
+  put($("heading"), tab[0])
+  put($("about"), tab[2])
+  put($("fact"), tab === TABS[0] || tab[0] === "Done" ? "Verdict" : "Folder")
+  $("keep-all").hidden = tab[0] !== CHECK
+  $("keep-all").disabled = !list.length
+  $("rescan").disabled = busy || working.size > 0
+
+  const tickable = list.filter(s => TICKABLE.includes(s.verdict)), on = tickable.filter(s => ticks.has(s.id)).length
+  const full = on > 0 && on === tickable.length
+  $("tick-all").style.visibility = tickable.length ? "" : "hidden"
+  $("tick-all").firstChild.className = "box" + (full ? " on" : on ? " some" : "")
+  $("tick-all").setAttribute("aria-checked", full ? "true" : on ? "mixed" : "false")
+  put($("tick-all").lastChild, on ? on + " ticked" : "Tick all " + tickable.length)
+  $("tick-all").setAttribute("aria-label", "Tick all " + tickable.length)
+
+  const replace = replaceable().length
+  $("dock").classList.toggle("busy", busy)
+  $("clear").hidden = !on
+  $("library").disabled = busy || !ticks.size
+  $("convert").disabled = busy || !replace
+  put($("convert"), replace ? `Convert ${replace} to MP3` : "Convert to MP3")
+  $("convert").title = ticks.size > replace ? "Only songs marked Likely fake or Check are converted. The others keep their FLAC." : ""
+  $("nothing").hidden = list.length > 0
+  put($("nothing"), busy && !songs.size ? "Looking for FLAC files" : songs.size ? "Nothing here" : "No FLAC files in this folder")
+  $("rows").style.height = list.length * ROW + "px"
+  drawRows(still)
+  drawActions()
+}
+
+const replaceable = () => [...ticks].filter(id => REPLACEABLE.includes(songs.get(id).verdict))
+
+// Only the rows in view exist, so a list of thousands stays quick
+// Rows glide to a new place when the list changes, but never while scrolling
+function drawRows(still) {
+  const top = $("scroll").scrollTop, first = Math.max(0, Math.floor(top / ROW) - 3)
+  const visible = list.slice(first, Math.ceil((top + $("scroll").clientHeight) / ROW) + 3)
+  const wanted = new Set(visible.map(s => s.id))
+  for (const [id, node] of rows) if (!wanted.has(id)) {
+    rows.delete(id)
+    if (still === true) node.remove()
+    else { node.classList.add("leaving"); setTimeout(() => node.remove(), 160) }
+  }
+  const at = list.findIndex(s => s.id === shown)
+  $("pick").style.opacity = at < 0 ? 0 : 1
+  if (at >= 0) $("pick").style.transform = `translateY(${at * ROW}px)`
+  visible.forEach((song, i) => {
+    let node = rows.get(song.id)
+    if (!node) {
+      node = el("div", still === true ? "row" : "row fresh")
+      node.id = "song-" + song.id
+      node.dataset.id = song.id
+      node.setAttribute("role", "option")
+      const box = el("span", "box"), sleeve = el("div", "sleeve"), name = el("div", "name")
+      box.innerHTML = TICK
+      sleeve.innerHTML = NOTE
+      name.append(el("b", "cut-text"), el("small", "cut-text"))
+      node.append(box, sleeve, name, el("span", "fact"), el("span", "time number"))
+      rows.set(song.id, node)
+      $("rows").append(node)
+      if (art.has(song.id)) picture(sleeve, art.get(song.id)?.src, true)  // seen before: there at once, no second fade
+      else thumb(song.id).then(found => rows.get(song.id) === node && picture(sleeve, found?.src))
+    }
+    const [box, , name, fact, length] = node.children, on = ticks.has(song.id)
+    node.style.transform = `translateY(${(first + i) * ROW}px)`
+    node.setAttribute("aria-selected", song.id === shown)
+    node.setAttribute("aria-label", `${song.title}, ${song.artist || "unknown artist"}, ${song.verdict}${on ? ", ticked" : ""}`)
+    box.className = "box" + (on ? " on" : "") + (TICKABLE.includes(song.verdict) ? "" : " none")
+    put(name.firstChild, song.title)
+    put(name.lastChild, song.artist || song.file)
+    name.title = song.file
+    node.classList.toggle("waiting", song.verdict === WAITING && !working.has(song.id))
+    const says = $("fact").textContent !== "Verdict" ? "folder" : working.has(song.id) ? "working" : song.verdict
+    if (fact.dataset.says !== says) {
+      fact.dataset.says = says
+      if (says === "folder") fact.replaceChildren(el("span", "cut-text", song.folder))
+      else if (says === "working") fact.replaceChildren(bars(), song.verdict === WAITING ? "Listening" : "Working")
+      else fact.replaceChildren(dot(says), says)
+    }
+    fact.title = song.folder
+    put(length, song.length ? time(song.length) : "")
+  })
+  $("scroll").setAttribute("aria-activedescendant", rows.has(shown) ? "song-" + shown : "")
+}
+
+function picture(sleeve, src, atOnce) {
+  if (!src) return
+  const image = new Image()
+  if (atOnce) image.style.animation = "none"
+  image.alt = ""
+  image.onerror = () => image.remove()
+  image.src = src
+  sleeve.append(image)
+  setTimeout(() => { while (sleeve.querySelectorAll("img").length > 1) sleeve.querySelector("img").remove() }, 300)
+}
+
+// The cover's strongest colour, dark enough that white text stays easy to read on it
+function tintOf(canvas) {
+  const pen = el("canvas").getContext("2d", { willReadFrequently: true })
+  pen.drawImage(canvas, 0, 0, 24, 24)
+  const { data } = pen.getImageData(0, 0, 24, 24), hues = Array.from({ length: 12 }, () => [0, 0, 0, 0])
+  for (let i = 0; i < data.length; i += 4) {
+    const [r, g, b] = [data[i], data[i + 1], data[i + 2]], high = Math.max(r, g, b), spread = high - Math.min(r, g, b)
+    if (spread < 24) continue
+    const turn = high === r ? (g - b) / spread + 6 : high === g ? (b - r) / spread + 2 : (r - g) / spread + 4
+    const hue = hues[Math.floor(turn * 2) % 12]
+    hue[0] += r * spread; hue[1] += g * spread; hue[2] += b * spread; hue[3] += spread
+  }
+  const best = hues.reduce((a, b) => b[3] > a[3] ? b : a)
+  if (best[3] < 2500) return "#2b2b30"  // a black and white cover stays neutral
+  let color = best.slice(0, 3).map(c => c / best[3])
+  const light = c => ((c /= 255) <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4)
+  while (.2126 * light(color[0]) + .7152 * light(color[1]) + .0722 * light(color[2]) > .06) color = color.map(c => c * .95)
+  return `rgb(${color.map(Math.round).join(" ")})`
+}
+
+function move(node, from, duration = 260) {
+  if (!calm.matches) node.animate([from, {}], { duration, easing: "cubic-bezier(.22, 1, .36, 1)" })
+}
+
+// Covers can be megabytes each, so the list keeps only a small copy
+function thumb(id) {
+  if (!covers.has(id)) covers.set(id, api().cover(id).then(async src => {
+    if (!src) return null
+    const image = new Image()
+    image.src = src
+    await image.decode()
+    const canvas = el("canvas"), side = Math.min(image.naturalWidth, image.naturalHeight)
+    canvas.width = canvas.height = 256
+    const pen = canvas.getContext("2d")
+    pen.imageSmoothingQuality = "high"
+    pen.drawImage(image, (image.naturalWidth - side) / 2, (image.naturalHeight - side) / 2, side, side, 0, 0, 256, 256)
+    return { src: canvas.toDataURL("image/jpeg", .9), tint: tintOf(canvas) }
+  }).catch(() => null).then(found => { art.set(id, found); return found }))
+  return covers.get(id)
+}
+
+function setTicks(ids, on) {
+  for (const id of ids) if (TICKABLE.includes(songs.get(id).verdict)) on ? ticks.add(id) : ticks.delete(id)
+  render()
+}
+
+function openTab(next) {
+  untouched = false
+  if (next === tab) return $("scroll").scrollTo({ top: 0, behavior: calm.matches ? "auto" : "smooth" })
+  tab = next
+  arrange()
+  for (const [id, node] of rows) { node.remove(); rows.delete(id) }
+  $("scroll").scrollTop = 0
+  render(true)
+  move($("rows"), { opacity: .5 }, 180)
+  if (!list.some(s => s.id === shown)) select(list[0]?.id ?? null)
+}
+
+// Suspects first. Only while nobody is reaching for a row: when a tab opens, or after a scan that was left alone
+function arrange() {
+  songs = new Map([...songs].sort(([, a], [, b]) => ORDER.indexOf(a.verdict) - ORDER.indexOf(b.verdict) || a.file.localeCompare(b.file)))
+}
+
+// Review
+
+// The song after this one, so a decision leads straight to the next
+function following(id) {
+  const at = list.findIndex(s => s.id === id)
+  return (list[at + 1] ?? list[at - 1] ?? list[at])?.id ?? null
+}
+
+function select(id, quick, clicked) {
+  place = Math.max(0, list.findIndex(s => s.id === id))
+  if (id !== null && !clicked) {  // a click never moves the list under the pointer
+    const top = place * ROW, view = $("scroll")
+    const to = top < view.scrollTop ? top : top + ROW + 72 > view.scrollTop + view.clientHeight ? top + ROW + 80 - view.clientHeight : null
+    if (to !== null) view.scrollTo({ top: to, behavior: quick || Math.abs(to - view.scrollTop) > 600 || calm.matches ? "auto" : "smooth" })
+  }
+  if (id === shown) return drawRows()
+  shown = id
+  drawRows()
+  drawSong()
+  const song = songs.get(id)
+  clearTimeout(select.wait)
+  clearTimeout(select.slow)
+  if (!song) {
+    $("cover").innerHTML = NOTE
+    fill($("plot"))
+    document.body.style.removeProperty("--tint")
+    return
+  }
+  if (!spectra.has(id)) $("plot").classList.add("waiting")
+  select.slow = setTimeout(() => $("plot").append(el("div", "message", "Reading the song")), 400)
+  thumb(id).then(found => {
+    if (shown !== id) return
+    if (found) picture($("cover"), found.src)
+    else $("cover").innerHTML = NOTE
+    document.body.style.setProperty("--tint", found ? found.tint : "#2b2b30")
+  })
+  select.wait = setTimeout(() => readSpectrum(id), spectra.has(id) ? 0 : 120)  // skip songs passed over with the arrow keys
+}
+
+function fill(plot, ...parts) {
+  clearTimeout(select.slow)
+  const old = plot.classList.contains("waiting") ? null : [...plot.querySelectorAll("img")].at(-1)
+  plot.classList.remove("waiting", "bare")
+  if (old && parts[0]?.tagName === "IMG") {  // the new spectrum draws itself over the old one, never over black
+    plot.replaceChildren(old, ...parts)
+    setTimeout(() => old.remove(), 540)
+  } else plot.replaceChildren(...parts)
+}
+
+function drawSong() {
+  const song = songs.get(shown)
+  $("title").textContent = $("title").title = song ? song.title : "No song selected"
+  $("artist").textContent = $("artist").title = song?.artist ?? ""
+  $("album").textContent = $("album").title = song?.album ?? ""
+  $("meta").textContent = song ? [song.meta, "In " + song.folder].filter(Boolean).join("\n") : ""
+  $("meta").style.whiteSpace = "pre-line"
+  $("dot").dataset.v = song?.verdict ?? ""
+  $("dot").hidden = !song
+  document.querySelector(".review").classList.toggle("empty", !song)
+  const waiting = song?.verdict === WAITING, now = working.has(shown)
+  $("verdict").textContent = waiting && now ? "Listening" : song?.verdict ?? "Spectrum"
+  $("why").textContent = !song ? "" : waiting ? now ? "Looking for MP3 and AAC patterns" : "Not scanned yet" : [song.problem, song.reason].filter(Boolean).join("\n")
+  drawActions()
+}
+
+function drawActions() {
+  const song = songs.get(shown), open = song && !working.has(shown) && ![...GONE, WAITING].includes(song.verdict)
+  $("convert-one").disabled = !open || song.verdict === ERROR
+  $("keep").disabled = !open || song.verdict === "Kept"
+  $("delete").disabled = !open
+}
+
+function spectrum(id) {
+  const plot = $("plot"), scale = window.devicePixelRatio || 1
+  if (!spectra.has(id)) {
+    spectra.set(id, api().spectrum(id, Math.round(plot.clientWidth * scale), Math.round(plot.clientHeight * scale)))
+    if (spectra.size > 16) spectra.delete(spectra.keys().next().value)
+  }
+  return spectra.get(id)
+}
+
+async function readSpectrum(id) {
+  const found = await spectrum(id)
+  if (shown !== id) return
+  await drawSpectrum(id, found)
+  const next = list[list.findIndex(s => s.id === id) + 1]
+  if (next && !busy && shown === id) spectrum(next.id)
+}
+
+async function drawSpectrum(id, found) {
+  const plot = $("plot"), song = songs.get(id)
+  if (found.error) {
+    fill(plot, el("div", "message", song.verdict === ERROR ? "No spectrum" : found.error))
+    return plot.classList.add("bare")
+  }
+  const image = new Image(), marks = []
+  image.src = found.image
+  image.alt = `Spectrum of ${song.title}` + (found.cutoff ? `, treble stops at ${found.cutoff.toFixed(1)} kHz` : "")
+  for (const khz of [5, 10, 15, 20]) if (khz < found.top) {
+    const mark = el("em", "number", khz + "k")
+    mark.style.cssText = `right: calc(100% + 8px); top: calc(${100 - 100 * khz / found.top}% - 6px)`
+    marks.push(mark)
+  }
+  for (const [part, spot] of [[0, "left: 0"], [.5, "left: 50%; transform: translateX(-50%)"], [1, "right: 0"]]) {
+    const mark = el("em", "number", time(song.length * part))
+    mark.style.cssText = `top: calc(100% + 8px); ${spot}`
+    marks.push(mark)
+  }
+  if (found.cutoff) {
+    const line = el("div", "ceiling"), high = 100 - 100 * found.cutoff / found.top
+    line.style.top = high + "%"
+    if (high < 12) line.classList.add("low")
+    line.append(el("span", "number", `Treble stops at ${found.cutoff.toFixed(1)} kHz`))
+    marks.push(line)
+  }
+  await image.decode().catch(() => null)
+  if (shown === id) fill(plot, image, ...marks)
+}
+
+// Decide
+
+function ask(title, text, yes) {
+  $("ask-title").textContent = title
+  $("ask-text").textContent = text
+  $("ask-yes").textContent = yes || "OK"
+  $("ask-no").hidden = !yes
+  $("ask").returnValue = ""
+  $("ask").showModal()
+  ;(yes ? $("ask-no") : $("ask-yes")).focus()
+  return new Promise(done => $("ask").addEventListener("close", () => done($("ask").returnValue === "yes"), { once: true }))
+}
+
+const actions = {
+  "choose": () => api().choose(),
+  "rescan": () => api().choose(),
+  "clear": () => setTicks(list.map(s => s.id), false),
+  "tick-all": () => {
+    const ids = list.filter(s => TICKABLE.includes(s.verdict)).map(s => s.id)
+    setTicks(ids, !ids.every(id => ticks.has(id)))
+  },
+  "keep-all": () => api().keep(list.map(s => s.id)),
+  "keep": () => { const id = shown; select(following(id)); return api().keep([id]) },
+  "convert-one": async () => {
+    const song = songs.get(shown)
+    if (song.verdict === ORIGINAL && !await ask("Convert an original?", `${song.file} looks original. Its FLAC goes to the ${BIN}.`, "Convert to MP3")) return
+    if (shown === song.id) select(following(song.id))
+    return api().convert_one(song.id)
+  },
+  "delete": async () => {
+    const song = songs.get(shown)
+    if (!await ask("Delete without making an MP3?", `${song.file} goes to the ${BIN}, or to a "Removed fakes" folder if the drive has none.`, "Delete")) return
+    if (shown === song.id) select(following(song.id))
+    return api().delete(song.id)
+  },
+  "convert": async () => {
+    const ids = replaceable(), unsure = ids.filter(id => songs.get(id).verdict === CHECK).length, spared = ticks.size - ids.length
+    const text = [`Each FLAC goes to the ${BIN}, or to a "Removed fakes" folder if the drive has none, once its 320 kbps MP3 has been checked.`,
+      unsure && `${many(unsure)} marked Check could be genuine.`, spared && `${many(spared)} you also ticked will keep the FLAC.`]
+    if (await ask(`Convert ${many(ids.length)} to MP3?`, text.filter(Boolean).join("\n\n"), "Convert to MP3")) return api().convert_ticked(ids)
+  },
+  "library": async () => {
+    const problem = await api().library([...ticks])
+    if (problem) ask("MP3 library", problem)
+  },
+  "help": () => $("guide").showModal(),
+  "guide-close": () => $("guide").close(),
+  "ask-yes": () => $("ask").close("yes"),
+  "ask-no": () => $("ask").close("")
+}
+for (const [id, action] of Object.entries(actions)) $(id).onclick = async () => { untouched = false; await action(); listen() }  // hear the answer at once
+
+$("rows").onclick = event => {
+  const row = event.target.closest(".row")
+  if (!row) return
+  const id = +row.dataset.id
+  if (event.target.closest(".box")) setTicks([id], !ticks.has(id))
+  else select(id, false, true)
+}
+// Resting on a row is a good hint: its spectrum is ready by the time of the click
+$("rows").onpointerover = event => {
+  const row = event.target.closest(".row")
+  clearTimeout(spectrum.hint)
+  if (row && !busy) spectrum.hint = setTimeout(() => songs.has(+row.dataset.id) && spectrum(+row.dataset.id), 120)
+}
+$("rows").onpointerleave = () => clearTimeout(spectrum.hint)
+$("scroll").onscroll = () => drawRows(true)
+$("scroll").onwheel = $("scroll").onpointerdown = () => { untouched = false }
+$("scroll").onkeydown = event => {
+  untouched = false
+  const at = list.findIndex(s => s.id === shown), page = Math.floor($("scroll").clientHeight / ROW) - 1
+  const to = { ArrowDown: at + 1, ArrowUp: at - 1, PageDown: at + page, PageUp: at - page, Home: 0, End: list.length - 1 }[event.key]
+  if (to !== undefined && list.length) select(list[Math.min(list.length - 1, Math.max(0, to))].id, event.repeat)
+  else if (event.key === " " && shown !== null) setTicks([shown], !ticks.has(shown))
+  else return
+  event.preventDefault()
+}
+new ResizeObserver(() => drawRows(true)).observe($("scroll"))
+
+// What the Python side reports
+
+function hear(event) {
+  if (event.kind === "scan") {
+    songs = new Map(); ticks = new Set(); tab = TABS[0]; busy = true
+    covers.clear(); art.clear(); spectra.clear(); working.clear(); began = 0; rows.forEach(node => node.remove()); rows.clear()
+    $("folder").textContent = event.name
+    $("path").textContent = $("path").title = event.path
+    $("status").textContent = ""
+    $("welcome").classList.add("gone")
+    $("app").hidden = false
+    $("scroll").scrollTop = 0
+    render()
+    shown = undefined
+    select(null)
+    untouched = true
+  } else if (event.kind === "working") {
+    working.add(event.id)
+    if (event.id === shown) drawSong()
+  } else if (event.kind === "song") {
+    songs.set(event.id, event)
+    working.delete(event.id)
+    if (!event.new) spectra.delete(event.id)
+    if (event.new ? event.verdict === FAKE : event.problem) ticks.add(event.id)
+    else ticks.delete(event.id)  // so a later Convert does not bin FLACs ticked only for the library
+    if (event.id === shown) drawSong()
+  } else if (event.kind === "progress") {
+    if (!busy || !event.count) $("status").textContent = ""
+    busy = true
+    $("job").textContent = event.total ? `${event.doing} ${event.count} of ${event.total}` : event.doing
+    $("track").style.transform = `scaleX(${event.total ? event.count / event.total : 0})`
+    began ||= event.count ? performance.now() : 0
+    const seconds = event.count > 8 ? (performance.now() - began) / 1000 / (event.count - 1) * (event.total - event.count) : 0
+    $("left").textContent = seconds > 90 ? `about ${Math.round(seconds / 60)} min left` : seconds > 10 ? `about ${Math.ceil(seconds / 10) * 10} s left` : ""
+  } else {
+    $("status").textContent = event.status
+    if (!event.alone) {
+      busy = false
+      began = 0
+      $("track").style.transform = "scaleX(0)"
+    }
+    const settled = !event.alone && untouched && !reaching()
+    if (settled) arrange()
+    if (event.failed.length) tab = TABS[0]
+    render(settled)
+    if (settled) {
+      untouched = false
+      $("scroll").scrollTop = 0
+      move($("rows"), { opacity: .3 }, 180)
+    }
+    if (event.failed.length) select(event.failed[0])
+    else if (settled) select(list[0]?.id ?? null)
+    else if (!list.some(s => s.id === shown)) select(list[Math.min(place, list.length - 1)]?.id ?? null)
+  }
+}
+
+const reaching = () => $("scroll").matches(":hover")  // the pointer is over the list, so nothing may move under it
+
+// During a scan nobody has touched, the list rolls along with the songs being listened to
+function follow() {
+  if (!busy || !untouched || !list.length) return
+  const first = shown === null && list.find(s => s.length)  // not a damaged file
+  if (first) select(first.id)
+  const last = list.findLastIndex(s => working.has(s.id)), view = $("scroll")
+  const to = (last + 1) * ROW + 80 - view.clientHeight
+  if (last >= 0 && to > view.scrollTop + 1 && !reaching()) view.scrollTo({ top: to, behavior: calm.matches ? "auto" : "smooth" })
+}
+
+let heard = []
+async function listen() {
+  if (listen.asking) return listen.again = true  // one question at a time keeps the answers in order
+  listen.asking = true
+  clearTimeout(listen.next)
+  try {
+    heard.push(...await api().events())
+    if (heard.length) {
+      // songs finish in bursts: take a share of what waits each time, so they arrive in a stream
+      heard.splice(0, busy ? Math.ceil(heard.length / 5) : heard.length).forEach(hear)
+      render()
+      follow()
+    }
+  } finally {
+    listen.next = setTimeout(listen, listen.again ? 0 : busy ? 50 : 120)
+    listen.asking = listen.again = false
+  }
+}
+
+// The two example spectra: a real recording fades unevenly, an MP3 stops at a ceiling
+
+function example(title, text, ceiling) {
+  const figure = el("figure"), canvas = el("canvas"), caption = el("figcaption"), w = canvas.width = 640, h = canvas.height = 320
+  const pen = canvas.getContext("2d"), image = pen.createImageData(w, h)
+  const heat = [[11, 12, 13], [15, 47, 54], [31, 122, 116], [217, 147, 47], [255, 237, 201]]
+  let seed = 7
+  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647
+  let loud = .7
+  for (let x = 0; x < w; x += 2) {
+    loud += (.72 + .16 * Math.sin(x / 47) + .1 * Math.sin(x / 13) - loud) * .3 + (random() - .5) * .12
+    const reach = 17.5 + loud * 4 + (random() - .5) * 2.5
+    for (let y = 0; y < h; y++) {
+      const khz = 23 * (1 - y / h), level = khz > (ceiling || reach) ? 0 : Math.max(0, loud * 1.25 - khz / 26 + (random() - .5) * .16) * Math.min(1, (reach + 3 - khz) / 5)
+      const at = Math.min(3.999, level * 4), i = Math.floor(at), mix = at - i
+      for (let d = 0; d < 2; d++) {
+        const p = (y * w + x + d) * 4
+        for (let c = 0; c < 3; c++) image.data[p + c] = heat[i][c] * (1 - mix) + heat[i + 1][c] * mix
+        image.data[p + 3] = 255
+      }
+    }
+  }
+  pen.putImageData(image, 0, 0)
+  if (ceiling) { pen.fillStyle = "#e0a43a"; pen.fillRect(0, h * (1 - ceiling / 23) - 2, w, 4) }
+  caption.append(el("b", "", title), text)
+  figure.append(canvas, caption)
+  return figure
+}
+for (const pair of document.querySelectorAll(".pair")) pair.append(
+  example("A real recording", "High sounds fade out unevenly", 0), example("Made from an MP3", "Everything stops at one flat ceiling", 16))
+
+TABS.forEach(([name, wanted], i) => {
+  const node = el("button", "tab" + (i === 1 || i === 5 ? " apart" : "")), icon = el("i")
+  if (i) icon.append(dot(i === 5 ? "Done" : wanted[0]))
+  else icon.innerHTML = NOTE
+  node.dataset.i = i
+  node.append(icon, name, el("span", "number", "0"))
+  node.onclick = () => openTab(TABS[i])
+  $("tabs").append(node)
+})
+$("tick-all").firstChild.innerHTML = TICK
+document.oncontextmenu = event => event.preventDefault()
+
+function begin() { document.body.dataset.ready = "yes"; listen() }
+window.pywebview?.api?.events ? begin() : window.addEventListener("pywebviewready", begin)
+</script>
+</body>
+</html>

@@ -79,6 +79,14 @@ with tempfile.TemporaryDirectory() as tmp:
     assert mc.add_to_library(song, root, library) and song.exists() and not song.with_suffix(".mp3").exists()
     copy = library / "sub" / "Sóng 100%.mp3"
     assert ID3(copy)["TIT2"].text == ["Tïtle"] and not mc.add_to_library(song, root, library)
+    other = root / "other" / "sub" / song.name
+    other.parent.mkdir(parents=True)
+    ffmpeg("-i", song, "-vn", "-t", 5, other)
+    try:
+        mc.add_to_library(other, root / "other", library)
+        raise AssertionError("a different song with a taken name must be reported, not skipped")
+    except FileExistsError:
+        pass
 
     tags = ID3(mc.convert(song))
     assert tags["TIT2"].text == ["Tïtle"] and tags["TPE1"].text == ["A", "B"]
@@ -99,5 +107,17 @@ with tempfile.TemporaryDirectory() as tmp:
     assert not song.exists() and (root / mc.REMOVED / "sub" / song.name).exists()
     copy.unlink()
     assert mc.add_to_library(song, root, library) and copy.read_bytes() == song.with_suffix(".mp3").read_bytes()
+    copy.unlink()
+
+    def disk_full(_, target):
+        Path(target).write_bytes(b"half")
+        raise OSError("disk full")
+
+    mc.shutil.copy2 = disk_full
+    try:
+        mc.add_to_library(song, root, library)
+        raise AssertionError("a failed copy must be reported")
+    except OSError:
+        assert not list(copy.parent.iterdir()), "a failed copy must leave nothing behind"
     assert not any(mc.REMOVED in p.parts for p in mc.find_flacs(root)), "removed fakes must not be scanned again"
 print("ok")

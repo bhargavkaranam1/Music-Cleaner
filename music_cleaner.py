@@ -10,7 +10,7 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # files already run in paral
 
 import imageio_ffmpeg
 import numpy as np
-from mutagen import id3
+from mutagen import File, id3
 from mutagen.flac import FLAC
 from mutagen.mp3 import MP3
 from send2trash import send2trash
@@ -44,7 +44,7 @@ def find_flacs(root):
 
 def analyse(path):
     """Return (verdict, reason). Only the codec pattern proves a fake; the treble test just asks for a closer look."""
-    verdict, reason = check_treble(path)
+    verdict, reason = check_treble(read_slices(path))
     info = FLAC(path).info
     # an MP3 or AAC file may have been resampled on its way to FLAC, so look at both of their usual rates
     for rate in {44100, info.sample_rate if info.sample_rate == 44100 else 48000}:
@@ -95,9 +95,9 @@ def treble_edge(db, rate):
     return cutoff / 1000 if drop >= 8 and cutoff <= 20300 else None, not silent
 
 
-def check_treble(path):
+def check_treble(slices):
     """MP3 encoders cut the treble off like a cliff; real recordings fade out."""
-    edge = treble_edge(*read_slices(path))
+    edge = treble_edge(*slices)
     if edge is None:
         return CHECK, "Too short or sample rate too low to judge"
     cutoff, has_treble = edge
@@ -185,15 +185,22 @@ def convert(path, library_mp3=None):
 def add_to_library(path, root, library):
     """Put an MP3 of the song in the same subfolder of the library; the music folder is only read. False if already there."""
     mp3 = (library / path.relative_to(root)).with_suffix(".mp3")
+    source = path if path.exists() else path.with_suffix(".mp3")  # its FLAC may already be replaced by an MP3
     if mp3.exists():
+        # shortcut: a different song of the same length passes for the same one, compare tags if that ever matters
+        if abs(MP3(mp3).info.length - File(source).info.length) > 0.5:
+            raise FileExistsError(f"A different song is already there as {mp3.name}")
         return False
     mp3.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists():
+    if source == path:
         convert(path, mp3)
-    else:  # its FLAC was already replaced by an MP3
-        part = mp3.with_name(mp3.stem + ".partial")
-        shutil.copy2(path.with_suffix(".mp3"), part)
+        return True
+    part = mp3.with_name(mp3.stem + ".partial")
+    try:
+        shutil.copy2(source, part)
         part.rename(mp3)
+    finally:
+        part.unlink(missing_ok=True)
     return True
 
 
