@@ -28,7 +28,7 @@ pub enum Verdict {
 /// Only the codec pattern proves a fake; the treble test just asks for a closer look.
 pub fn judge(path: &Path) -> Result<(Verdict, String)> {
     let flac = Flac::read(path, false)?;
-    let treble = Spectrum::read(path, &flac)?.treble();
+    let treble = Spectrum::read(path, &flac, 1)?.treble();
     // an MP3 or AAC file may have been resampled on its way to FLAC, so look at both of their usual rates
     for rate in if flac.rate == 44100 { &[44100][..] } else { &[44100, 48000] } {
         let (left, right) = middle(path, &flac, *rate)?;
@@ -48,7 +48,7 @@ pub fn judge(path: &Path) -> Result<(Verdict, String)> {
 pub fn middle(path: &Path, flac: &Flac, rate: u32) -> Result<(Vec<f32>, Vec<f32>)> {
     let excerpt = Excerpt { start: (flac.seconds() / 2.0 - 30.0).max(0.0), seconds: 60.0, rate };
     let (mut left, mut right) = (Vec::new(), Vec::new());
-    ffmpeg::decode(path, 2, Some(excerpt), 1024, |block| {
+    ffmpeg::decode(path, 1, 2, Some(excerpt), 1024, |block| {
         for [l, r] in block.as_chunks().0 {
             left.push(*l);
             right.push(*r);

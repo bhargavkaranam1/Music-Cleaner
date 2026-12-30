@@ -1,1 +1,68 @@
-<!DOCTYPE html><title>Music Cleaner</title>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Music Cleaner</title>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<svg hidden>
+  <symbol id="note" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+  <symbol id="tick" viewBox="0 0 12 12"><path d="M2.500 6.300 5 8.700l4.500-5"/></symbol>
+  <symbol id="dash" viewBox="0 0 12 12"><path d="M3 6h6"/></symbol>
+</svg>
+
+<div id="app" hidden>
+  <nav aria-label="Lists">
+    <b id="folder" class="cut"></b><small id="path" class="cut"></small>
+    <div id="tabs"><div id="slide"></div></div>
+    <p id="status" role="status"></p>
+    <button id="rescan" class="quiet">Scan another folder<kbd data-mod>O</kbd></button>
+    <button id="help" class="quiet">Shortcuts<kbd>?</kbd></button>
+  </nav>
+
+  <main class="panel">
+    <header><h1 id="heading"></h1><p id="about" class="cut"></p><button id="keep-all" class="button">Keep all</button></header>
+    <div class="columns"><button id="tick-all" role="checkbox"><span class="box"></span><span class="number"></span></button><span class="fact" id="fact"></span><span class="time">Length</span></div>
+    <div id="scroll" tabindex="0" role="listbox" aria-label="Songs"><div id="rows"><div id="pick"></div></div></div>
+    <div id="nothing"><b></b><p></p></div>
+    <footer><div id="track"></div><p class="number"><span id="job"></span><span id="left"></span></p><button id="clear" class="quiet number"></button><button id="library" class="button">Add to MP3 library<kbd>L</kbd></button><button id="convert" class="button main number"><span></span><kbd data-mod>Enter</kbd></button></footer>
+  </main>
+
+  <section class="panel" aria-label="Selected song">
+    <header><div class="sleeve" id="cover"></div><div><h2 id="title"></h2><p id="artist" class="cut"></p><p id="album" class="cut"></p><small id="meta"></small><small id="where" class="cut"></small></div></header>
+    <div class="verdict"><span class="dot" id="dot"></span><h3 id="verdict"></h3><button id="explain" class="quiet">How to read this</button></div>
+    <p id="why"></p>
+    <div id="plot"></div>
+    <footer><button id="convert-one" class="button" title="Make an MP3 and bin the FLAC">Convert<kbd>C</kbd></button><button id="keep" class="button">Keep FLAC<kbd>K</kbd></button><button id="delete" class="button danger">Delete<kbd>Del</kbd></button></footer>
+  </section>
+</div>
+
+<div id="welcome" class="panel"><div>
+  <h1>Find the FLACs that were made from MP3s</h1>
+  <p>An MP3 throws away the highest sounds, and saving it as FLAC does not bring them back. Music Cleaner finds what is missing. Scanning only reads your files.</p>
+  <button id="choose" class="button main">Choose a music folder<kbd data-mod>O</kbd></button>
+  <div class="pair"></div>
+</div></div>
+
+<dialog id="ask" aria-labelledby="ask-title"><h2 id="ask-title"></h2><p id="ask-text"></p><footer><button id="ask-no" class="button">Cancel</button><button id="ask-yes" class="button main"></button></footer></dialog>
+<dialog id="guide" class="wide" aria-labelledby="guide-title"><h2 id="guide-title">How to read the spectrum</h2>
+  <p>Time runs left to right, and higher sounds sit higher up. An MP3 source ends in a flat edge with black above it: near 16 kHz at 128 kbps, 19 kHz at 192 to 256 and 20 kHz at 320. Some real masters are cut too, so listen before you decide.</p>
+  <div class="pair"></div><footer><button class="button main" data-close>Close</button></footer></dialog>
+<dialog id="keys" aria-labelledby="keys-title"><h2 id="keys-title">Shortcuts</h2>
+  <dl>
+    <dt>Next or previous song</dt><dd><kbd>↓</kbd><kbd>↑</kbd></dd>
+    <dt>Tick the song</dt><dd><kbd>Space</kbd></dd>
+    <dt>Tick every song</dt><dd><kbd data-mod>A</kbd></dd>
+    <dt>Untick every song</dt><dd><kbd>Esc</kbd></dd>
+    <dt>Convert the song</dt><dd><kbd>C</kbd></dd>
+    <dt>Keep its FLAC</dt><dd><kbd>K</kbd></dd>
+    <dt>Delete it</dt><dd><kbd>Del</kbd></dd>
+    <dt>Convert ticked songs</dt><dd><kbd data-mod>Enter</kbd></dd>
+    <dt>Add ticked songs to a library</dt><dd><kbd>L</kbd></dd>
+    <dt>Switch lists</dt><dd><kbd>1</kbd> to <kbd>6</kbd></dd>
+    <dt>Scan another folder</dt><dd><kbd data-mod>O</kbd></dd>
+  </dl><footer><button class="button main" data-close>Close</button></footer></dialog>
+</body>
+</html>

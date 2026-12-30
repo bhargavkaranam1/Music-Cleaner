@@ -49,9 +49,9 @@ pub struct Excerpt {
 }
 
 /// Decode `path` and hand over `block` samples at a time. An incomplete last block is left out.
-pub fn decode(path: &Path, channels: u8, excerpt: Option<Excerpt>, block: usize, mut each: impl FnMut(&[f32])) -> Result<()> {
+pub fn decode(path: &Path, threads: u8, channels: u8, excerpt: Option<Excerpt>, block: usize, mut each: impl FnMut(&[f32])) -> Result<()> {
     let mut command = command();
-    command.args(["-v", "error", "-xerror", "-threads", "1"]);
+    command.args(["-v", "error", "-xerror", "-threads", &threads.to_string()]);
     if let Some(e) = &excerpt {
         command.args(["-ss", &e.start.to_string(), "-t", &e.seconds.to_string()]);
     }

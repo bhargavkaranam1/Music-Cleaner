@@ -25,14 +25,15 @@ pub enum Treble {
 }
 
 impl Spectrum {
-    pub fn read(path: &Path, flac: &Flac) -> Result<Spectrum> {
+    /// More `threads` help when a person is waiting; a scan already works on several songs at once.
+    pub fn read(path: &Path, flac: &Flac, threads: u8) -> Result<Spectrum> {
         let size = 8192 * (f64::from(flac.rate) / 44100.0).round().max(1.0) as usize;
         let step = (flac.samples as usize / size / 1500).max(1); // about 1500 slices describe a song of any length
         let window: Vec<f32> = (0..size).map(|i| (0.5 - 0.5 * (2.0 * PI * i as f64 / (size - 1) as f64).cos()) as f32).collect();
         let transform = RealFftPlanner::<f32>::new().plan_fft_forward(size);
         let (mut input, mut output, mut scratch) = (transform.make_input_vec(), transform.make_output_vec(), transform.make_scratch_vec());
         let (mut db, mut number) = (Vec::new(), 0);
-        ffmpeg::decode(path, 1, None, size, |block| {
+        ffmpeg::decode(path, threads, 1, None, size, |block| {
             if number % step == 0 {
                 for ((to, sample), w) in input.iter_mut().zip(block).zip(&window) {
                     *to = sample * w;
