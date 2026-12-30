@@ -251,7 +251,7 @@ impl App {
         }
         let spectrum = Spectrum::read(&song.path, &Flac::read(&song.path, false)?, 4)?;
         let Some(picture) = spectrum.picture(width.clamp(1, 4000), height.clamp(1, 4000)) else { bail!("Too short to draw") };
-        let cutoff = if let Treble::StopsAt(khz, _) = spectrum.treble() { khz } else { 0.0 };
+        let cutoff = if let Treble::StopsAt(khz) = spectrum.treble() { khz } else { 0.0 };
         Ok([&(spectrum.top() as f32).to_le_bytes()[..], &(cutoff as f32).to_le_bytes(), &picture].concat())
     }
 

@@ -6,7 +6,7 @@ One crate, no workspace. Rust owns the songs and every change to a file; the pag
 |---|---|---|
 | `ffmpeg.rs` | unpack and run the bundled FFmpeg: decode, encode, read a duration | `imageio_ffmpeg`, `subprocess` |
 | `flac.rs` | read FLAC metadata: format, tags, pictures, cue sheet | `mutagen.flac` |
-| `codec.rs` | find MP3 and AAC block patterns | `codec_traces.py` |
+| `codec.rs` | find MP3, AAC and Ogg block patterns | `codec_traces.py` |
 | `spectrum.rs` | spectrogram, treble edge, heat map for the page | `music_cleaner.py`, `drawing.py` |
 | `id3.rs` | read and write ID3 frames byte for byte | `mutagen.id3` |
 | `verdict.rs` | the verdict on a song | `music_cleaner.py` |
@@ -17,7 +17,7 @@ One crate, no workspace. Rust owns the songs and every change to a file; the pag
 
 ## Behaviour that must not change
 
-- Only a codec pattern proves a fake: score >= 10 and all four groups agree. A treble edge only asks for a closer look, and only when it cuts at least half of the loud moments.
+- Only a codec pattern proves a fake: score >= 10 and all four groups agree. A treble edge only asks for a closer look, and only when it is a cliff: 15 dB, or 8.5 dB at 20.0 kHz where Opus stops. No real song of 241 has one.
 - No MP3 is left behind unless its length and every tag were read back and match. An existing MP3 is never replaced.
 - FLACs go to the Recycle Bin or Trash, or to `Removed fakes` where there is no bin. Nothing is deleted for good.
 - Converting many songs never touches a FLAC that looks original.

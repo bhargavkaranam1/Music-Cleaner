@@ -1,6 +1,6 @@
-//! Detects audio that was once MP3 or AAC, even when no treble was cut off.
+//! Detects audio that was once MP3, AAC or Ogg Vorbis, even when no treble was cut off.
 //!
-//! Both codecs work in fixed blocks and round many treble values to zero. Re-analysing the audio with the codec's
+//! These codecs work in fixed blocks and round many treble values to zero. Re-analysing the audio with the codec's
 //! own filters shows those zeros only when the blocks line up exactly, so a fake dips at one block position.
 use std::{
     f64::consts::PI,
@@ -36,6 +36,8 @@ struct Codec {
     name: &'static str,
     /// Samples from one block to the next, so also the number of block positions to try.
     block: usize,
+    /// Blocks keep their position only up to a multiple of this: Vorbis moves by 128 samples when it mixes in short blocks.
+    grid: usize,
     /// Samples one filter looks at.
     length: usize,
     size: usize,
@@ -45,9 +47,10 @@ struct Codec {
     inverse: Arc<dyn ComplexToReal<f32>>,
 }
 
-/// AAC encoders choose between two window shapes.
-static CODECS: LazyLock<[Codec; 3]> = LazyLock::new(|| {
+/// AAC encoders choose between two window shapes. Ogg Vorbis works like AAC with a third one.
+static CODECS: LazyLock<[Codec; 4]> = LazyLock::new(|| {
     let sine: Vec<f64> = (0..1024).map(|i| (PI / 2048.0 * (i as f64 + 0.5)).sin()).collect();
+    let vorbis: Vec<f64> = sine.iter().map(|v| (PI / 2.0 * v * v).sin()).collect();
     let kaiser: Vec<f64> = (0..=1024)
         .map(|i| bessel_i0(4.0 * PI * (1.0 - (i as f64 / 512.0 - 1.0).powi(2)).sqrt()))
         .scan(0.0, |sum, v| {
@@ -57,15 +60,16 @@ static CODECS: LazyLock<[Codec; 3]> = LazyLock::new(|| {
         .collect();
     let kaiser: Vec<f64> = kaiser[..1024].iter().map(|v| (v / kaiser[1024]).sqrt()).collect();
     [
-        Codec::new("MP3", 576, 2304, mp3_filters()),
-        Codec::new("AAC", 1024, 3072, aac_filters(&sine)),
-        Codec::new("AAC", 1024, 3072, aac_filters(&kaiser)),
+        Codec::new("MP3", 576, 576, 2304, mp3_filters()),
+        Codec::new("AAC", 1024, 1024, 3072, aac_filters(&sine)),
+        Codec::new("AAC", 1024, 1024, 3072, aac_filters(&kaiser)),
+        Codec::new("Ogg", 1024, 128, 3072, aac_filters(&vorbis)),
     ]
 });
 
 impl Codec {
     /// `size` must hold a filter and all block positions: at least length + block - 1.
-    fn new(name: &'static str, block: usize, size: usize, filters: Vec<Vec<f64>>) -> Codec {
+    fn new(name: &'static str, block: usize, grid: usize, size: usize, filters: Vec<Vec<f64>>) -> Codec {
         let mut planner = RealFftPlanner::new();
         let forward = planner.plan_fft_forward(size);
         let mut spectra = Vec::new();
@@ -78,7 +82,7 @@ impl Codec {
             forward.process(&mut input, &mut spectrum).expect("both buffers were made for this transform");
             spectra.extend(spectrum.iter().map(|c| c.conj()));
         }
-        Codec { name, block, length: filters[0].len(), size, filters: spectra, forward, inverse: planner.plan_fft_inverse(size) }
+        Codec { name, block, grid, length: filters[0].len(), size, filters: spectra, forward, inverse: planner.plan_fft_inverse(size) }
     }
 
     /// How far the best block position stands out, and whether all groups of frames agree on it.
@@ -106,8 +110,8 @@ impl Codec {
         let total: Vec<f64> = (0..block).map(|i| dips.iter().map(|d| d[i]).sum()).collect();
         let best = highest(&total);
         let agree = dips.iter().all(|d| {
-            let apart = highest(d).abs_diff(best);
-            apart.min(block - apart) <= 1
+            let apart = highest(d).abs_diff(best) % self.grid;
+            apart.min(self.grid - apart) <= 1
         });
         if total[best] / ((GROUPS * FRAMES * 2) as f64) < 0.01 {
             return (0.0, false); // under 0.1 dB is rounding noise, e.g. in digital silence
@@ -249,7 +253,7 @@ fn bessel_i0(x: f64) -> f64 {
     sum
 }
 
-/// "MP3", "AAC" or None. Measured: genuine audio scores up to 6.4, the weakest real fake 13.
+/// "MP3", "AAC", "Ogg" or None. Measured: genuine audio scores up to 6.4, and nearly every fake above 10.
 pub fn find(left: &[f32], right: &[f32]) -> Option<&'static str> {
     scores(left, right).find(|(_, score, agree)| *score >= 10.0 && *agree).map(|(name, ..)| name)
 }

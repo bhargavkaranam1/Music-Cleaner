@@ -18,8 +18,8 @@ pub struct Spectrum {
 
 pub enum Treble {
     TooShort,
-    /// Stops sharply at this many kHz, in this share of the loud moments.
-    StopsAt(f64, f64),
+    /// Falls off a cliff at this many kHz.
+    StopsAt(f64),
     Quiet,
     Fades,
 }
@@ -51,7 +51,7 @@ impl Spectrum {
         self.db.len() / self.bins
     }
 
-    /// MP3 encoders cut the treble off like a cliff; real recordings fade out.
+    /// Encoders cut the treble off like a cliff. Real recordings fade out, and studio filters sit just above 20 kHz.
     pub fn treble(&self) -> Treble {
         if self.rate < 44100 || self.slices() < 10 {
             return Treble::TooShort;
@@ -61,27 +61,27 @@ impl Spectrum {
         let usual = median(loudness.clone());
         let loud: Vec<&[f32]> = slices.iter().zip(&loudness).filter(|(_, l)| **l >= usual).map(|(s, _)| *s).collect();
         let mut column = vec![0.0; loud.len()];
-        let spectrum: Vec<f64> = (0..self.bins)
+        // for every pitch, its level in the middle and at the top of the loud moments
+        let (middle, high): (Vec<f32>, Vec<f32>) = (0..self.bins)
             .map(|bin| {
                 for (to, slice) in column.iter_mut().zip(&loud) {
                     *to = slice[bin];
                 }
-                high_level(&mut column)
+                (level_below(&mut column, 0.5), level_below(&mut column, 0.9))
             })
-            .collect();
+            .unzip();
 
         let per_hz = 2.0 * (self.bins - 1) as f64 / f64::from(self.rate);
-        let level =
-            |low: u32, high: u32| median(spectrum[(f64::from(low) * per_hz) as usize..(f64::from(high) * per_hz) as usize].to_vec());
-        // Many genuine masters are cut too, mostly above 20.3 kHz, so this never proves a fake
-        let (drop, cutoff) = (10_000..20_900)
+        let level = |of: &[f32], low: u32, high: u32| mean(&of[(f64::from(low) * per_hz) as usize..(f64::from(high) * per_hz) as usize]);
+        // Measured on 241 genuine songs: at most 11.2 dB, and 7.8 dB at 20.0 kHz, where Opus always stops
+        let cliff = (10_000..=20_000)
             .step_by(50)
-            .map(|f| (level(f - 500, f - 100) - level(f + 300, f + 700), f))
-            .fold((f64::MIN, 0), |best, new| if new.0 >= best.0 { new } else { best });
-        let share = if drop >= 8.0 && cutoff <= 20_300 { share_cut(&loud, cutoff, per_hz) } else { 0.0 };
-        if share >= 0.5 {
-            Treble::StopsAt(f64::from(cutoff) / 1000.0, share)
-        } else if level(15_000, 16_000) < (level(20_900, 21_400) + 6.0).min(-90.0) {
+            .map(|f| (level(&middle, f - 150, f) - level(&middle, f + 100, f + 250), f))
+            .filter(|(drop, f)| *drop >= if *f >= 19_950 { 8.5 } else { 15.0 })
+            .max_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, f)) = cliff {
+            Treble::StopsAt((f64::from(f) / 100.0).round() / 10.0)
+        } else if level(&high, 15_000, 16_000) < (level(&high, 20_900, 21_400) + 6.0).min(-90.0) {
             Treble::Quiet // and flat: only background noise
         } else {
             Treble::Fades
@@ -120,17 +120,6 @@ impl Spectrum {
     }
 }
 
-/// In how many of these moments the sound really ends near `cutoff`: it falls off a cliff there, or nothing is left above.
-/// Encoders cut most of the time (59% or more in 118 Ogg and Opus fakes); in many real songs the treble only gets weaker there.
-fn share_cut(moments: &[&[f32]], cutoff: u32, per_hz: f64) -> f64 {
-    let level = |slice: &[f32], low: u32, high: u32| mean(&slice[(f64::from(low) * per_hz) as usize..(f64::from(high) * per_hz) as usize]);
-    let is_cut = |slice: &&&[f32]| {
-        level(slice, cutoff + 300, cutoff + 1100) < -118.0
-            || (cutoff - 400..=cutoff + 400).step_by(100).any(|f| level(slice, f - 400, f) - level(slice, f + 200, f + 600) > 10.0)
-    };
-    moments.iter().filter(is_cut).count() as f64 / moments.len() as f64
-}
-
 /// Which of `count` values land on this pixel, when `reach` of them are spread over `pixels`. At least one.
 fn span(pixel: usize, pixels: usize, reach: f64, count: usize) -> (usize, usize) {
     let edge = |p: usize| reach * p as f64 / pixels as f64;
@@ -142,11 +131,8 @@ fn mean(values: &[f32]) -> f64 {
     values.iter().map(|v| f64::from(*v)).sum::<f64>() / values.len() as f64
 }
 
-/// The value that 90% of the slices stay below.
-fn high_level(values: &mut [f32]) -> f64 {
-    let place = 0.9 * (values.len() - 1) as f64;
-    let (_, low, above) = values.select_nth_unstable_by(place as usize, f32::total_cmp);
-    let low = f64::from(*low);
-    let next = above.iter().copied().min_by(f32::total_cmp).map_or(low, f64::from);
-    low + (next - low) * place.fract()
+/// The value that this share of the slices stays below.
+fn level_below(values: &mut [f32], share: f64) -> f32 {
+    let place = (share * (values.len() - 1) as f64) as usize;
+    *values.select_nth_unstable_by(place, f32::total_cmp).1
 }

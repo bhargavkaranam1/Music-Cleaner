@@ -264,7 +264,7 @@ await check("many are converted after a yes", async () => {
   await until("$('status').textContent.startsWith('Converted')")
   await settled()
   for (const name of names) assert.equal(await verdict(name), "Converted")
-  assert.equal(await js("$('nothing').textContent"), "No fakesNo song here carries an MP3 or AAC pattern.")
+  assert.equal(await js("$('nothing').textContent"), "No fakesNo song here carries an MP3, AAC or Ogg pattern.")
 })
 await check("the sheets open and close", async () => {
   for (const [button, sheet] of [["help", "keys"], ["explain", "guide"]]) {

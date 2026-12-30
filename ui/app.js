@@ -7,9 +7,9 @@ const TICKABLE = [FAKE, CHECK, ORIGINAL, "Kept", "Converted"]  // all of these c
 const REPLACEABLE = [FAKE, CHECK]
 const TABS = [
   ["All songs", ORDER, "Every song in this folder", ["No FLAC files in this folder", "Choose another one in the top left corner."]],
-  [FAKE, [FAKE], "An MP3 or AAC pattern was found in these", ["No fakes", "No song here carries an MP3 or AAC pattern."]],
+  [FAKE, [FAKE], "An MP3, AAC or Ogg pattern was found in these", ["No fakes", "No song here carries an MP3, AAC or Ogg pattern."]],
   [CHECK, [CHECK], "Unproven, so look and listen first", ["Nothing to check", "Songs that need your ear or eye wait here."]],
-  [ORIGINAL, [ORIGINAL], "No traces of MP3 or AAC found", ["No originals", "Songs without any traces are listed here."]],
+  [ORIGINAL, [ORIGINAL], "No traces of MP3, AAC or Ogg found", ["No originals", "Songs without any traces are listed here."]],
   ["Errors", [ERROR], "These could not be read or converted", ["No errors", "Every song could be read."]],
   ["Done", DONE, "Songs you have dealt with", ["Nothing done yet", "Songs you convert, keep or delete move here."]]]
 const MAC = navigator.platform.startsWith("Mac"), BIN = MAC ? "Trash" : "Recycle Bin"
@@ -290,7 +290,7 @@ function drawSong() {
   panel.classList.toggle("empty", !song)
   const waiting = song?.verdict === WAITING, now = working.has(shown)
   $("verdict").textContent = waiting && now ? "Listening" : song?.verdict ?? "Spectrum"
-  $("why").textContent = !song ? "" : waiting ? now ? "Looking for MP3 and AAC patterns" : "Not scanned yet" : [song.problem, song.reason].filter(Boolean).join("\n")
+  $("why").textContent = !song ? "" : waiting ? now ? "Looking for MP3, AAC and Ogg patterns" : "Not scanned yet" : [song.problem, song.reason].filter(Boolean).join("\n")
   drawActions()
 }
 

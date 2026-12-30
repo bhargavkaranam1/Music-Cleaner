@@ -1,4 +1,4 @@
-Finds FLACs that were really made from MP3 or AAC files, shows their spectrum, and converts them to MP3 with their tags.
+Finds FLACs that were really made from MP3, AAC or Ogg files, shows their spectrum, and converts them to MP3 with their tags.
 
 **This is an early test version. The Mac apps have passed automatic tests, but nobody has tried them by hand yet. Please test on copies of your music.**
 

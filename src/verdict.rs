@@ -29,21 +29,18 @@ pub enum Verdict {
 pub fn judge(path: &Path) -> Result<(Verdict, String)> {
     let flac = Flac::read(path, false)?;
     let treble = Spectrum::read(path, &flac, 1)?.treble();
-    // an MP3 or AAC file may have been resampled on its way to FLAC, so look at both of their usual rates
-    for rate in if flac.rate == 44100 { &[44100][..] } else { &[44100, 48000] } {
-        let (left, right) = middle(path, &flac, *rate)?;
+    // the lossy file may have been resampled on its way to FLAC, so look at both of the usual rates
+    for rate in [44100, 48000] {
+        let (left, right) = middle(path, &flac, rate)?;
         if let Some(name) = codec::find(&left, &right) {
             return Ok((Verdict::Fake, format!("{name} encoding pattern found")));
         }
     }
     Ok(match treble {
         Treble::TooShort => (Verdict::Check, "Too short or sample rate too low to judge".into()),
-        Treble::StopsAt(khz, share) => {
-            let share = share * 100.0;
-            (Verdict::Check, format!("Treble stops at {khz:.1} kHz in {share:.0}% of the loud parts, but no MP3 or AAC pattern"))
-        }
+        Treble::StopsAt(khz) => (Verdict::Check, format!("Treble stops at {khz:.1} kHz like after an encoder, but no pattern found")),
         Treble::Quiet => (Verdict::Check, "Too little treble to judge".into()),
-        Treble::Fades => (Verdict::Original, "No MP3 or AAC traces found".into()),
+        Treble::Fades => (Verdict::Original, "No MP3, AAC or Ogg traces found".into()),
     })
 }
 
@@ -66,7 +63,7 @@ mod tests {
     use crate::fixtures::{Folder, noise, run};
 
     #[test]
-    fn only_a_real_cut_in_the_treble_asks_for_a_check() {
+    fn only_a_cliff_in_the_treble_asks_for_a_check() {
         let folder = Folder::new("treble");
         let real = folder.join("real.flac");
         noise(&real, 20);
@@ -80,6 +77,11 @@ mod tests {
             assert_eq!(found, verdict, "{name}: {reason}");
             assert_eq!(reason.contains("Treble stops at"), name == "cut", "{reason}");
         }
+        let (opus, song) = (folder.join("a.opus"), folder.join("opus.flac"));
+        run(&["-i", real.to_str().unwrap(), "-b:a", "192k"], &opus);
+        run(&["-i", opus.to_str().unwrap(), "-ar", "44100"], &song);
+        let (found, reason) = judge(&song).unwrap();
+        assert!(found == Verdict::Check && reason.contains("at 20.0 kHz"), "{reason}");
     }
 
     #[test]
@@ -89,7 +91,7 @@ mod tests {
         noise(&real, 20);
         assert_eq!(judge(&real).unwrap().0, Verdict::Original);
         let real = real.to_str().unwrap();
-        let fakes: [(&str, &[&str], &[&str]); 6] = [
+        let fakes: [(&str, &[&str], &[&str]); 8] = [
             ("128.mp3", &["-b:a", "128k"], &[]),
             ("256.mp3", &["-b:a", "256k"], &["-ar", "96000"]),
             ("320.mp3", &["-b:a", "320k"], &[]),
@@ -97,6 +99,8 @@ mod tests {
             ("v0.mp3", &["-q:a", "0"], &["-af", "atrim=start_sample=12345,volume=-2dB"]),
             ("aac.m4a", &["-c:a", "aac", "-b:a", "256k"], &["-af", "atrim=start_sample=12345,volume=-2dB"]),
             ("48.mp3", &["-ar", "48000", "-b:a", "192k"], &[]),
+            ("48to44.m4a", &["-ar", "48000", "-c:a", "aac", "-b:a", "256k"], &["-ar", "44100"]),
+            ("q6.ogg", &["-c:a", "libvorbis", "-q:a", "6"], &["-af", "atrim=start_sample=12345,volume=-2dB"]),
         ];
         for (name, encode, decode) in fakes {
             let (lossy, fake) = (folder.join(name), folder.join(format!("{name}.flac")));

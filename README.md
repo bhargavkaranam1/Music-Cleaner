@@ -1,11 +1,11 @@
 # Music Cleaner
 
-Finds FLACs that were made from MP3 or AAC files, shows their spectrum, converts them to 320 kbps MP3 with their tags, and removes the fake FLAC.
+Finds FLACs that were made from MP3, AAC or Ogg files, shows their spectrum, converts them to 320 kbps MP3 with their tags, and removes the fake FLAC.
 
 ## Verdicts
 
-- **Likely fake**: an MP3 or AAC encoding pattern was found. Ticked for you.
-- **Check**: the treble is cut off in most of the song, or there is too little to judge. Look at the spectrum and listen before you convert.
+- **Likely fake**: an MP3, AAC or Ogg encoding pattern was found. Ticked for you.
+- **Check**: the treble stops like a cliff, as Opus and other encoders leave it, or there is too little to judge. Look at the spectrum and listen before you convert.
 - **Looks original**: no traces found. Fakes made from Ogg Vorbis or Opus, and some resampled AAC ones, can be missed.
 
 ## Listen
