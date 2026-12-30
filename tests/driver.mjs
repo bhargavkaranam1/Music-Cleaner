@@ -10,12 +10,13 @@ export async function open(folder, port = 9333) {
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --mute-audio` } })
   process.on("exit", () => app.kill())
   const closed = new Promise(done => app.on("exit", done))
-  let page
-  for (let i = 0; !page && i < 100; i++) {
+  let page, seen
+  for (const end = Date.now() + 60_000; !page && Date.now() < end && app.exitCode === null;) { // the first start of a new build is slow
     await sleep(100)
-    page = (await fetch(`http://127.0.0.1:${port}/json`).then(r => r.json()).catch(() => [])).find(p => p.type === "page" && p.url.includes("tauri"))
+    seen = await fetch(`http://127.0.0.1:${port}/json`).then(r => r.json()).catch(error => [String(error.cause ?? error)])
+    page = seen.find(p => p.type === "page" && p.url.includes("tauri"))
   }
-  if (!page) throw Error("the window did not open")
+  if (!page) throw Error(`the window did not open: ${JSON.stringify({ exit: app.exitCode, seen })}`)
   const socket = new WebSocket(page.webSocketDebuggerUrl), waiting = new Map(), problems = []
   await new Promise(done => { socket.onopen = done })
   let count = 0
