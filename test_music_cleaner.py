@@ -75,6 +75,11 @@ with tempfile.TemporaryDirectory() as tmp:
     (root / "192.mp3").write_bytes(b"mine")
     assert refuses(root / "192.flac") and (root / "192.mp3").read_bytes() == b"mine"
 
+    library = root / "library"
+    assert mc.add_to_library(song, root, library) and song.exists() and not song.with_suffix(".mp3").exists()
+    copy = library / "sub" / "Sóng 100%.mp3"
+    assert ID3(copy)["TIT2"].text == ["Tïtle"] and not mc.add_to_library(song, root, library)
+
     tags = ID3(mc.convert(song))
     assert tags["TIT2"].text == ["Tïtle"] and tags["TPE1"].text == ["A", "B"]
     assert tags["TXXX:DATE"].text == ["sometime in 1999"], "a date ID3 cannot hold is kept as text"
@@ -92,5 +97,7 @@ with tempfile.TemporaryDirectory() as tmp:
     mc.send2trash = no_bin
     mc.remove(song, root)
     assert not song.exists() and (root / mc.REMOVED / "sub" / song.name).exists()
+    copy.unlink()
+    assert mc.add_to_library(song, root, library) and copy.read_bytes() == song.with_suffix(".mp3").read_bytes()
     assert not any(mc.REMOVED in p.parts for p in mc.find_flacs(root)), "removed fakes must not be scanned again"
 print("ok")

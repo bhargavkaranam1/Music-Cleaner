@@ -146,16 +146,16 @@ def build_id3(flac):
     return tags
 
 
-def convert(path):
-    """Write a checked MP3 next to the FLAC. Raises, and leaves no MP3, unless audio and tags are complete."""
+def convert(path, library_mp3=None):
+    """Write a checked MP3 next to the FLAC, or to library_mp3. Raises, and leaves no MP3, unless audio and tags are complete."""
     path = Path(path)
-    mp3 = path.with_suffix(".mp3")
-    part = path.with_name(path.stem + ".partial")
+    mp3 = library_mp3 or path.with_suffix(".mp3")
+    part = mp3.with_name(mp3.stem + ".partial")
     taken = f"{mp3.name} already exists, so nothing was changed"
     if mp3.exists():
         raise FileExistsError(taken)
     flac = FLAC(path)
-    if flac.cuesheet:
+    if flac.cuesheet and not library_mp3:  # a library copy loses nothing, the FLAC stays
         raise ValueError("Has an embedded cue sheet, which MP3 cannot store")
     tags = build_id3(flac)
     try:
@@ -180,6 +180,21 @@ def convert(path):
     finally:
         part.unlink(missing_ok=True)
     return mp3
+
+
+def add_to_library(path, root, library):
+    """Put an MP3 of the song in the same subfolder of the library; the music folder is only read. False if already there."""
+    mp3 = (library / path.relative_to(root)).with_suffix(".mp3")
+    if mp3.exists():
+        return False
+    mp3.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        convert(path, mp3)
+    else:  # its FLAC was already replaced by an MP3
+        part = mp3.with_name(mp3.stem + ".partial")
+        shutil.copy2(path.with_suffix(".mp3"), part)
+        part.rename(mp3)
+    return True
 
 
 def has_bin(path):

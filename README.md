@@ -8,6 +8,10 @@ Finds FLACs that were made from MP3 or AAC files, shows their spectrum, converts
 - **Check**: the treble stops sharply, or there is too little to judge. Look at the spectrum and listen before you convert.
 - **Looks original**: no traces found. Fakes made from Ogg Vorbis or Opus, and some resampled AAC ones, can be missed.
 
+## MP3 library
+
+Tick songs (or "Tick all" under All), then "Add to MP3 library" and pick a separate folder. It gets a 320 kbps MP3 of each song with its tags, in the same subfolders. Your FLACs stay where they are. Songs already in the library are skipped, so you can run it again later.
+
 ## Get the apps
 
 Download them from the [latest release](https://github.com/bhargavkaranam1/Music-Cleaner/releases/latest).

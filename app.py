@@ -29,7 +29,8 @@ DOTS = {mc.FAKE: (RED, None), mc.CHECK: (None, ACCENT), mc.ERROR: (None, RED), m
         CONVERTED: (GREEN, None), KEPT: (GREEN, None), DELETED: (None, MUTED)}
 TABS = (("All", tuple(DOTS)), ("Likely fake", (mc.FAKE,)), ("Check", (mc.CHECK,)),
         ("Looks original", (mc.ORIGINAL,)), ("Errors", (mc.ERROR,)), ("Done", (CONVERTED, KEPT, DELETED)))
-TICKABLE = (mc.FAKE, mc.CHECK)
+REPLACEABLE = (mc.FAKE, mc.CHECK)  # "Convert" bins the FLAC, so it never touches a ticked original
+TICKABLE = (*REPLACEABLE, mc.ORIGINAL, KEPT, CONVERTED)  # all of these can go to the MP3 library
 
 
 def files(count):
@@ -69,18 +70,20 @@ class App:
                                               command=self.filter)
             self.tabs[name].pack(side="left", padx=(0, px(4)))
         self.tick_buttons = []
-        for text, action in (("Untick all", lambda: self.tick(TICKABLE, False)),
-                             ("Tick all check", lambda: self.tick((mc.CHECK,), True)),
-                             ("Tick all fakes", lambda: self.tick((mc.FAKE,), True))):
-            button = ttk.Button(bar, text=text, command=action)
+        for text, verdicts, on in (("Untick all", TICKABLE, False), ("Tick all check", (mc.CHECK,), True),
+                                   ("Tick all fakes", (mc.FAKE,), True), ("Tick all", TICKABLE, True)):
+            button = ttk.Button(bar, text=text, command=lambda v=verdicts, on=on: self.tick(v, on))
             button.pack(side="right", padx=(px(8), 0))
-            self.tick_buttons.append(button)
+            self.tick_buttons.append((button, verdicts))
+        self.tick_all_button = button  # shown under the All filter
         self.keep_all_button = ttk.Button(bar, text="Keep all", command=self.keep_all)  # shown under the Check filter
 
         footer = ttk.Frame(window, padding=(px(24), px(16)))
         footer.pack(side="bottom", fill="x")
         self.clean_button = ttk.Button(footer, style="Primary.TButton", command=self.convert_ticked)
         self.clean_button.pack(side="right")
+        self.library_button = ttk.Button(footer, command=self.library_ticked)
+        self.library_button.pack(side="right", padx=px(8))
         self.status = ttk.Label(footer, style="Second.TLabel", text="Scanning only reads your files")
         self.status.pack(side="left")
         self.progress = ttk.Progressbar(footer, style="Thin.Horizontal.TProgressbar", length=px(240))
@@ -240,25 +243,29 @@ class App:
             count = sum(v in wanted for v in verdicts)
             self.tabs[name]["text"] = f"{name}  {count}" if verdicts else name
         ticked = sum(song.ticked for song in self.songs.values())
+        replace = sum(song.ticked and song.verdict in REPLACEABLE for song in self.songs.values())
         song = self.songs.get(self.shown)
         reviewable = song and not self.busy and song.verdict not in (CONVERTED, DELETED)
-        self.clean_button["text"] = f"Convert {files(ticked)}" if ticked else "Convert ticked files"
+        self.clean_button["text"] = f"Convert {files(replace)}" if replace else "Convert ticked files"
+        self.library_button["text"] = f"Add {files(ticked)} to MP3 library" if ticked else "Add to MP3 library"
 
         def enable(button, on):
             button.state(["!disabled" if on else "disabled"])
 
         enable(self.scan_button, not self.busy)
-        enable(self.clean_button, ticked and not self.busy)
+        enable(self.clean_button, replace and not self.busy)
+        enable(self.library_button, ticked and not self.busy)
         enable(self.keep_button, reviewable and song.verdict != KEPT)
         enable(self.convert_button, reviewable and song.verdict != mc.ERROR)
         enable(self.delete_button, reviewable)
-        for button in self.tick_buttons:
-            enable(button, not self.busy and any(v in TICKABLE for v in verdicts))
+        for button, wanted in self.tick_buttons:
+            enable(button, not self.busy and any(v in wanted for v in verdicts))
         enable(self.keep_all_button, not self.busy and mc.CHECK in verdicts)
-        if self.tab.get() == mc.CHECK:
-            self.keep_all_button.pack(side="right", padx=(self.px(8), 0))
-        else:
-            self.keep_all_button.pack_forget()
+        for button, tab in ((self.keep_all_button, mc.CHECK), (self.tick_all_button, "All")):
+            if self.tab.get() == tab:
+                button.pack(side="right", padx=(self.px(8), 0))
+            else:
+                button.pack_forget()
         if self.table.get_children():
             self.empty.place_forget()
         else:
@@ -334,14 +341,16 @@ class App:
         row = self.table.insert("", "end", text=f" {path.stem}", values=("" if folder == "." else folder, verdict))
         self.songs[row] = SimpleNamespace(path=path, verdict=verdict, reason=reason, ticked=verdict == mc.FAKE)
         self.paint(row)
+        if verdict not in dict(TABS)[self.tab.get()]:
+            self.table.detach(row)
 
     def scan_done(self):
         order = list(DOTS)
         self.songs = dict(sorted(self.songs.items(), key=lambda s: (order.index(s[1].verdict), str(s[1].path).lower())))
         self.filter()
         self.status["text"] = f"Scanned {files(len(self.songs))}, nothing has been changed"
-        if self.songs and not self.selected():
-            self.select(next(iter(self.songs)))
+        if self.table.get_children() and not self.selected():
+            self.select(self.table.get_children()[0])
 
     # Review
 
@@ -470,13 +479,48 @@ class App:
         self.convert([self.shown])
 
     def convert_ticked(self):
-        rows = [row for row, song in self.songs.items() if song.ticked]
+        rows = [row for row, song in self.songs.items() if song.ticked and song.verdict in REPLACEABLE]
         unsure = sum(self.songs[row].verdict == mc.CHECK for row in rows)
         warning = f"{files(unsure)} marked Check could be genuine.\n\n" if unsure else ""
         if messagebox.askokcancel("Convert to MP3", (
                 f"Convert {files(len(rows))} to 320 kbps MP3?\n\n{warning}Each FLAC goes to the {BIN}, or to a "
                 f"'{mc.REMOVED}' folder if the drive has none, once its MP3 has been checked.")):
             self.convert(rows)
+
+    def library_ticked(self):
+        root, by_path = self.root, {song.path: row for row, song in self.songs.items() if song.ticked}
+        folder = filedialog.askdirectory(title="Choose or create a folder for the MP3 library")
+        if not folder:
+            return
+        library = Path(folder)
+        if library.resolve() == root.resolve():
+            messagebox.showinfo("MP3 library", "Choose a different folder from the one you scanned.")
+            return
+        added, failed = [], []
+
+        def finished(path, new, error):
+            row = by_path[path]
+            if error:
+                failed.append(row)
+                self.songs[row].reason = f"Not added to the MP3 library: {error}"
+                return
+            if new:
+                added.append(row)
+            self.songs[row].ticked = False  # so a later "Convert" does not bin FLACs ticked only for the library
+            self.paint(row)
+
+        def done():
+            there = len(by_path) - len(added) - len(failed)
+            self.status["text"] = (f"Added {files(len(added))} to {library.name or library}" + (f", {there} already there" if there else "")
+                                   + (f", {len(failed)} failed and still ticked" if failed else ""))
+            if failed:
+                self.tab.set("All")
+                self.filter()
+                self.shown = None  # its reason has changed
+                self.table.selection_set()
+                self.select(failed[0])
+
+        self.start("Adding to MP3 library", lambda: by_path, lambda path: mc.add_to_library(path, root, library), finished, done)
 
     def convert(self, rows):
         root = self.root
