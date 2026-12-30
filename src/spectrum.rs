@@ -18,8 +18,8 @@ pub struct Spectrum {
 
 pub enum Treble {
     TooShort,
-    /// Stops sharply at this many kHz.
-    StopsAt(f64),
+    /// Stops sharply at this many kHz, in this share of the loud moments.
+    StopsAt(f64, f64),
     Quiet,
     Fades,
 }
@@ -78,8 +78,9 @@ impl Spectrum {
             .step_by(50)
             .map(|f| (level(f - 500, f - 100) - level(f + 300, f + 700), f))
             .fold((f64::MIN, 0), |best, new| if new.0 >= best.0 { new } else { best });
-        if drop >= 8.0 && cutoff <= 20_300 {
-            Treble::StopsAt(f64::from(cutoff) / 1000.0)
+        let share = if drop >= 8.0 && cutoff <= 20_300 { share_cut(&loud, cutoff, per_hz) } else { 0.0 };
+        if share >= 0.5 {
+            Treble::StopsAt(f64::from(cutoff) / 1000.0, share)
         } else if level(15_000, 16_000) < (level(20_900, 21_400) + 6.0).min(-90.0) {
             Treble::Quiet // and flat: only background noise
         } else {
@@ -117,6 +118,17 @@ impl Spectrum {
         }
         Some(picture)
     }
+}
+
+/// In how many of these moments the sound really ends near `cutoff`: it falls off a cliff there, or nothing is left above.
+/// Encoders cut most of the time (59% or more in 118 Ogg and Opus fakes); in many real songs the treble only gets weaker there.
+fn share_cut(moments: &[&[f32]], cutoff: u32, per_hz: f64) -> f64 {
+    let level = |slice: &[f32], low: u32, high: u32| mean(&slice[(f64::from(low) * per_hz) as usize..(f64::from(high) * per_hz) as usize]);
+    let is_cut = |slice: &&&[f32]| {
+        level(slice, cutoff + 300, cutoff + 1100) < -118.0
+            || (cutoff - 400..=cutoff + 400).step_by(100).any(|f| level(slice, f - 400, f) - level(slice, f + 200, f + 600) > 10.0)
+    };
+    moments.iter().filter(is_cut).count() as f64 / moments.len() as f64
 }
 
 /// Which of `count` values land on this pixel, when `reach` of them are spread over `pixels`. At least one.

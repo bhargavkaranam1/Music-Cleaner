@@ -17,7 +17,7 @@ One crate, no workspace. Rust owns the songs and every change to a file; the pag
 
 ## Behaviour that must not change
 
-- Only a codec pattern proves a fake: score >= 10 and all four groups agree. A treble edge only asks for a closer look.
+- Only a codec pattern proves a fake: score >= 10 and all four groups agree. A treble edge only asks for a closer look, and only when it cuts at least half of the loud moments.
 - No MP3 is left behind unless its length and every tag were read back and match. An existing MP3 is never replaced.
 - FLACs go to the Recycle Bin or Trash, or to `Removed fakes` where there is no bin. Nothing is deleted for good.
 - Converting many songs never touches a FLAC that looks original.

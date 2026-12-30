@@ -38,7 +38,10 @@ pub fn judge(path: &Path) -> Result<(Verdict, String)> {
     }
     Ok(match treble {
         Treble::TooShort => (Verdict::Check, "Too short or sample rate too low to judge".into()),
-        Treble::StopsAt(khz) => (Verdict::Check, format!("Treble stops at {khz:.1} kHz, but no MP3 or AAC pattern")),
+        Treble::StopsAt(khz, share) => {
+            let share = share * 100.0;
+            (Verdict::Check, format!("Treble stops at {khz:.1} kHz in {share:.0}% of the loud parts, but no MP3 or AAC pattern"))
+        }
         Treble::Quiet => (Verdict::Check, "Too little treble to judge".into()),
         Treble::Fades => (Verdict::Original, "No MP3 or AAC traces found".into()),
     })
@@ -61,6 +64,23 @@ pub fn middle(path: &Path, flac: &Flac, rate: u32) -> Result<(Vec<f32>, Vec<f32>
 mod tests {
     use super::*;
     use crate::fixtures::{Folder, noise, run};
+
+    #[test]
+    fn only_a_real_cut_in_the_treble_asks_for_a_check() {
+        let folder = Folder::new("treble");
+        let real = folder.join("real.flac");
+        noise(&real, 20);
+        for (name, gain, verdict) in
+            [("cut", "if(lt(f,19000),0,-70)", Verdict::Check), ("weaker", "-12*clip((f-18600)/1000,0,1)", Verdict::Original)]
+        {
+            let song = folder.join(format!("{name}.flac"));
+            let filter = format!("firequalizer=gain='{gain}'");
+            run(&["-i", real.to_str().unwrap(), "-af", &filter], &song);
+            let (found, reason) = judge(&song).unwrap();
+            assert_eq!(found, verdict, "{name}: {reason}");
+            assert_eq!(reason.contains("Treble stops at"), name == "cut", "{reason}");
+        }
+    }
 
     #[test]
     fn fakes_are_found_and_the_real_song_is_not() {
