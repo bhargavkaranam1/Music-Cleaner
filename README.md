@@ -6,7 +6,7 @@ Finds FLACs that were made from MP3, AAC or Ogg files, shows their spectrum, con
 
 - **Likely fake**: an MP3, AAC or Ogg encoding pattern was found. Ticked for you.
 - **Check**: the treble stops like a cliff, as Opus and other encoders leave it, or there is too little to judge. Look at the spectrum and listen before you convert.
-- **Looks original**: no traces found. Fakes made from Ogg Vorbis or Opus, and some resampled AAC ones, can be missed.
+- **Looks original**: no traces found. That is no proof: a few fakes can be missed, mostly ones made from WMA or from an MP3 whose speed was changed.
 
 ## Listen
 
