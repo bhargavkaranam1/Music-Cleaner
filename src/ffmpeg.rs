@@ -13,20 +13,33 @@ static PROGRAM: OnceLock<PathBuf> = OnceLock::new();
 
 /// Unpack FFmpeg into `folder`, unless this version is there already.
 pub fn unpack(folder: &Path) -> Result<()> {
+    _ = PROGRAM.set(unpack_as(folder, &std::process::id().to_string())?);
+    Ok(())
+}
+
+fn unpack_as(folder: &Path, part: &str) -> Result<PathBuf> {
     let size: u64 = env!("FFMPEG_SIZE").parse()?;
     let program = folder.join(format!("ffmpeg-{size}{}", std::env::consts::EXE_SUFFIX));
-    if fs::metadata(&program).map(|m| m.len()).ok() != Some(size) {
-        _ = fs::remove_dir_all(folder); // an older version, about 100 MB
+    let ready = || fs::metadata(&program).is_ok_and(|m| m.len() == size);
+    if !ready() {
         fs::create_dir_all(folder)?;
-        let part = folder.join(format!("{}.partial", std::process::id()));
+        let part = folder.join(format!("{part}.partial"));
         let packed: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ffmpeg.gz"));
         io::copy(&mut flate2::read::GzDecoder::new(packed), &mut File::create(&part)?)?;
         #[cfg(unix)]
         fs::set_permissions(&part, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
-        fs::rename(&part, &program)?;
+        if let Err(e) = fs::rename(&part, &program) {
+            _ = fs::remove_file(&part);
+            if !ready() {
+                return Err(e.into()); // otherwise a second window was faster
+            }
+        }
+        for old in fs::read_dir(folder)?.flatten().filter(|f| f.path() != program && f.file_name().to_string_lossy().starts_with("ffmpeg-"))
+        {
+            _ = fs::remove_file(old.path()); // about 100 MB each
+        }
     }
-    _ = PROGRAM.set(program);
-    Ok(())
+    Ok(program)
 }
 
 pub fn command() -> Command {
@@ -104,4 +117,24 @@ pub fn duration(path: &Path) -> Result<f64> {
         .and_then(|(_, rest)| rest.get(..11))
         .and_then(|hms| hms.split(':').try_fold(0.0, |sum, part| Some(sum * 60.0 + part.parse::<f64>().ok()?)))
         .with_context(|| format!("Could not read how long {} is", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_windows_can_start_at_once_and_old_versions_go() {
+        let folder = crate::fixtures::Folder::new("unpack");
+        fs::write(folder.join("ffmpeg-1.exe"), "old").unwrap();
+        std::thread::scope(|s| {
+            for part in ["a", "b"] {
+                let folder = &folder;
+                s.spawn(move || unpack_as(folder, part).unwrap());
+            }
+        });
+        let names: Vec<_> = fs::read_dir(&*folder).unwrap().map(|f| f.unwrap().file_name()).collect();
+        assert_eq!(names.len(), 1, "{names:?}");
+        assert!(Command::new(folder.join(&names[0])).arg("-version").stdout(Stdio::null()).status().unwrap().success());
+    }
 }

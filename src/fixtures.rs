@@ -56,7 +56,10 @@ pub fn tag(path: &Path, comments: &[&str], pictures: &[(u32, &str, &[u8])]) {
     }
     let text = |t: &str| [&(t.len() as u32).to_le_bytes(), t.as_bytes()].concat();
     let big = |t: &[u8]| [&(t.len() as u32).to_be_bytes(), t].concat();
-    let mut blocks = vec![(4u8, [text("test"), (comments.len() as u32).to_le_bytes().to_vec(), comments.iter().flat_map(|c| text(c)).collect()].concat())];
+    let mut blocks = vec![(
+        4u8,
+        [text("test"), (comments.len() as u32).to_le_bytes().to_vec(), comments.iter().flat_map(|c| text(c)).collect()].concat(),
+    )];
     for (kind, description, data) in pictures {
         blocks.push((6, [kind.to_be_bytes().to_vec(), big(b"image/png"), big(description.as_bytes()), vec![0; 16], big(data)].concat()));
     }

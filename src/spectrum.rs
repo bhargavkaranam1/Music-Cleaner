@@ -71,9 +71,8 @@ impl Spectrum {
             .collect();
 
         let per_hz = 2.0 * (self.bins - 1) as f64 / f64::from(self.rate);
-        let level = |low: u32, high: u32| {
-            median(spectrum[(f64::from(low) * per_hz) as usize..(f64::from(high) * per_hz) as usize].to_vec())
-        };
+        let level =
+            |low: u32, high: u32| median(spectrum[(f64::from(low) * per_hz) as usize..(f64::from(high) * per_hz) as usize].to_vec());
         // Many genuine masters are cut too, mostly above 20.3 kHz, so this never proves a fake
         let (drop, cutoff) = (10_000..20_900)
             .step_by(50)

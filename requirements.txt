@@ -1,6 +1,0 @@
-numpy
-mutagen
-imageio-ffmpeg
-send2trash
-pywin32; sys_platform == "win32"
-pywebview

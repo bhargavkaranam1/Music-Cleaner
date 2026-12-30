@@ -12,36 +12,49 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: windows-latest, name: Music-Cleaner-Windows, app: "dist/Music Cleaner.exe"}
-          - {os: macos-15, name: Music-Cleaner-Mac-Apple-Silicon, app: "dist/Music Cleaner.app/Contents/MacOS/Music Cleaner"}
-          - {os: macos-15-intel, name: Music-Cleaner-Mac-Intel, app: "dist/Music Cleaner.app/Contents/MacOS/Music Cleaner"}
+          - {os: windows-latest, name: Music-Cleaner-Windows, ffmpeg: ffmpeg/ffmpeg.exe, app: target/release/music-cleaner.exe}
+          - {os: macos-15, name: Music-Cleaner-Mac-Apple-Silicon, ffmpeg: ffmpeg/ffmpeg, app: "target/release/bundle/macos/Music Cleaner.app/Contents/MacOS/music-cleaner"}
+          - {os: macos-15-intel, name: Music-Cleaner-Mac-Intel, ffmpeg: ffmpeg/ffmpeg, app: "target/release/bundle/macos/Music Cleaner.app/Contents/MacOS/music-cleaner"}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 40
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5  # only to fetch FFmpeg
         with:
           python-version: "3.14"
-      - run: python -m pip install -r requirements.txt pyinstaller pillow
-      - run: python test_music_cleaner.py
-      - run: python test_app.py
-      - run: python build.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Get FFmpeg
+        run: |
+          python -m pip install imageio-ffmpeg==0.8.2
+          mkdir ffmpeg
+          cp "$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" ${{ matrix.ffmpeg }}
+      - run: rustup update stable && rustup default stable
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - name: Test the window
+        if: runner.os == 'Windows'
+        run: cargo build --locked && node tests/window.mjs
+      - run: npx --yes @tauri-apps/cli@2 build ${{ runner.os == 'macOS' && '--bundles app' || '--no-bundle' }} -- --locked
       - name: Test the finished app
         run: |
-          "$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" -v error -f lavfi -i anoisesrc=d=20 -ac 2 song.flac
+          ${{ matrix.ffmpeg }} -v error -f lavfi -i anoisesrc=d=20 -ac 2 song.flac
           "${{ matrix.app }}" --self-test song.flac || true
           cat song.txt
           grep -q '^ok' song.txt
-      - name: Zip the Mac app
-        if: runner.os == 'macOS'
-        run: ditto -c -k --keepParent "dist/Music Cleaner.app" "dist/${{ matrix.name }}.zip"
+      - name: Collect the app
+        run: |
+          mkdir dist
+          if [ "$RUNNER_OS" = macOS ]; then ditto -c -k --keepParent "target/release/bundle/macos/Music Cleaner.app" "dist/${{ matrix.name }}.zip"
+          else cp ${{ matrix.app }} dist/${{ matrix.name }}.exe; fi
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}
-          path: ${{ runner.os == 'macOS' && format('dist/{0}.zip', matrix.name) || 'dist/Music Cleaner.exe' }}
+          path: dist
           if-no-files-found: error
 
   release:  # publishes a download page when a version tag such as v0.1.0 is pushed
@@ -56,8 +69,6 @@ jobs:
         with:
           path: apps
           merge-multiple: true
-      - run: |
-          mv "apps/Music Cleaner.exe" apps/Music-Cleaner-Windows.exe
-          gh release create "$GITHUB_REF_NAME" apps/* --verify-tag --title "Music Cleaner $GITHUB_REF_NAME" --notes-file RELEASE.md
+      - run: gh release create "$GITHUB_REF_NAME" apps/* --verify-tag --title "Music Cleaner $GITHUB_REF_NAME" --notes-file RELEASE.md
         env:
           GH_TOKEN: ${{ github.token }}

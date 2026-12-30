@@ -24,12 +24,25 @@ use crate::{
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Event {
-    Scan { name: String, path: String },
+    Scan {
+        name: String,
+        path: String,
+    },
     Song(Song),
-    Working { id: usize },
-    Progress { doing: &'static str, count: usize, total: usize },
+    Working {
+        id: usize,
+    },
+    Progress {
+        doing: &'static str,
+        count: usize,
+        total: usize,
+    },
     /// `alone`: a single song was dealt with, maybe beside a big job. `failed` songs are worth showing.
-    Done { alone: bool, status: String, failed: Vec<usize> },
+    Done {
+        alone: bool,
+        status: String,
+        failed: Vec<usize>,
+    },
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -142,22 +155,25 @@ impl App {
 
     pub fn delete(self: &Arc<App>, id: usize) {
         let ids = self.claim(&[id], Song::has_flac);
-        self.decide(None, ids, Verdict::Deleted, |path, root| {
-            Ok(format!("FLAC moved to {}, no MP3 made", convert::remove(path, root)?))
-        });
+        self.decide(None, ids, Verdict::Deleted, |path, root| Ok(format!("FLAC moved to {}, no MP3 made", convert::remove(path, root)?)));
     }
 
     fn decide(self: &Arc<App>, big: Option<&'static str>, ids: Vec<usize>, verdict: Verdict, job: fn(&Path, &Path) -> Result<String>) {
         let root = lock(&self.state).root.clone();
         self.spawn(move |app| {
             let failed = AtomicUsize::new(0);
-            let settled = app.work(big, &ids, |path| job(path, &root), |song, result| match result {
-                Ok(what) => song.decide(verdict, what),
-                Err(e) => {
-                    failed.fetch_add(1, Relaxed);
-                    song.decide(Verdict::Error, say(&e));
-                }
-            });
+            let settled = app.work(
+                big,
+                &ids,
+                |path| job(path, &root),
+                |song, result| match result {
+                    Ok(what) => song.decide(verdict, what),
+                    Err(e) => {
+                        failed.fetch_add(1, Relaxed);
+                        song.decide(Verdict::Error, say(&e));
+                    }
+                },
+            );
             let failed = failed.into_inner();
             let mut status = format!("{verdict:?} {}", many(settled - failed));
             if failed > 0 {
@@ -180,17 +196,22 @@ impl App {
         let ids = self.claim(ids, |_| true);
         self.spawn(move |app| {
             let (added, there, failed) = (AtomicUsize::new(0), AtomicUsize::new(0), Mutex::new(Vec::new()));
-            app.work(Some(DOING), &ids, |path| convert::add_to_library(path, &root, &library), |song, result| {
-                song.problem.clear();
-                match result {
-                    Ok(true) => _ = added.fetch_add(1, Relaxed),
-                    Ok(false) => _ = there.fetch_add(1, Relaxed),
-                    Err(e) => {
-                        song.problem = format!("Not added to the MP3 library: {}", say(&e));
-                        lock(&failed).push(song.id);
+            app.work(
+                Some(DOING),
+                &ids,
+                |path| convert::add_to_library(path, &root, &library),
+                |song, result| {
+                    song.problem.clear();
+                    match result {
+                        Ok(true) => _ = added.fetch_add(1, Relaxed),
+                        Ok(false) => _ = there.fetch_add(1, Relaxed),
+                        Err(e) => {
+                            song.problem = format!("Not added to the MP3 library: {}", say(&e));
+                            lock(&failed).push(song.id);
+                        }
                     }
-                }
-            });
+                },
+            );
             let (there, failed) = (there.into_inner(), lock(&failed).clone());
             let mut status = format!("Added {} to {}", many(added.into_inner()), convert::name(&library));
             if there > 0 {
@@ -254,7 +275,10 @@ impl App {
     fn claim(&self, ids: &[usize], wanted: impl Fn(&Song) -> bool) -> Vec<usize> {
         let mut state = lock(&self.state);
         let State { songs, held, .. } = &mut *state;
-        ids.iter().copied().filter(|id| songs.get(*id).is_some_and(|s| s.verdict != Verdict::Waiting && wanted(s)) && held.insert(*id)).collect()
+        ids.iter()
+            .copied()
+            .filter(|id| songs.get(*id).is_some_and(|s| s.verdict != Verdict::Waiting && wanted(s)) && held.insert(*id))
+            .collect()
     }
 
     fn settle(&self, id: usize, change: impl FnOnce(&mut Song)) {
@@ -274,14 +298,21 @@ impl App {
     }
 
     /// Run `job` on the file of every song, four at a time, and `settle` each with its result. Says how many were settled.
-    fn work<T>(&self, doing: Option<&'static str>, ids: &[usize], job: impl Fn(&Path) -> Result<T> + Sync, settle: impl Fn(&mut Song, Result<T>) + Sync) -> usize {
+    fn work<T>(
+        &self,
+        doing: Option<&'static str>,
+        ids: &[usize],
+        job: impl Fn(&Path) -> Result<T> + Sync,
+        settle: impl Fn(&mut Song, Result<T>) + Sync,
+    ) -> usize {
         let (next, settled) = (AtomicUsize::new(0), AtomicUsize::new(0));
         let worker = || {
             while let Some(&id) = ids.get(next.fetch_add(1, Relaxed)).filter(|_| !self.stop.load(Relaxed)) {
                 self.tell(Event::Working { id });
                 let result = self.song(id).and_then(|song| {
                     // a song that trips a bug becomes an error instead of a job that never ends
-                    catch_unwind(AssertUnwindSafe(|| job(&song.path))).unwrap_or_else(|_| Err(anyhow!("Something unexpected is wrong with this file")))
+                    catch_unwind(AssertUnwindSafe(|| job(&song.path)))
+                        .unwrap_or_else(|_| Err(anyhow!("Something unexpected is wrong with this file")))
                 });
                 self.settle(id, |song| settle(song, result));
                 let count = settled.fetch_add(1, Relaxed) + 1;
@@ -386,7 +417,12 @@ mod tests {
         app.convert_one(1); // not judged yet, so refused
         app.scan(folder.join("library")); // one scan at a time
         let (_, status) = wait(&events);
-        let status = if status.starts_with("Converted 0") { wait(&events).1 } else { _ = wait(&events); status };
+        let status = if status.starts_with("Converted 0") {
+            wait(&events).1
+        } else {
+            _ = wait(&events);
+            status
+        };
         assert_eq!(status, "Scanned 3 songs, nothing has been changed");
         let song = |id: usize| app.song(id).unwrap();
         assert_eq!((song(0).verdict, song(1).verdict, song(2).verdict), (Verdict::Error, Verdict::Fake, Verdict::Original));

@@ -123,7 +123,14 @@ fn open_window(app: &tauri::App) -> Result<()> {
 /// Prove that a packaged app can start, scan, convert and bin. Works on a copy and writes the outcome next to the song.
 fn self_test(window: &tauri::AppHandle, song: &Path) -> Result<String> {
     let heard = || window.state::<Events>().0.lock().unwrap_or_else(PoisonError::into_inner).is_none();
-    (0..300).find(|_| heard() || { thread::sleep(Duration::from_millis(100)); false }).context("the page did not start")?;
+    (0..300)
+        .find(|_| {
+            heard() || {
+                thread::sleep(Duration::from_millis(100));
+                false
+            }
+        })
+        .context("the page did not start")?;
     let folder = env::temp_dir().join(format!("music-cleaner-{}", std::process::id()));
     fs::create_dir_all(&folder)?;
     let copy = folder.join("Music Cleaner self-test.flac");

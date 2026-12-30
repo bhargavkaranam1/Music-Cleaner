@@ -3,6 +3,8 @@ use std::{
     fs::{self, File},
     io::{self, ErrorKind, Write},
     path::{Path, PathBuf},
+    thread,
+    time::Duration,
 };
 
 use anyhow::{Context, Result, bail};
@@ -15,6 +17,9 @@ use crate::{
 
 /// Where fakes go on drives without a bin. Never scanned.
 const REMOVED: &str = "Removed fakes";
+
+/// The ending of an unfinished MP3. Nobody else uses it, so no file of theirs is ever replaced.
+const PARTIAL: &str = "music-cleaner.partial";
 
 #[rustfmt::skip]
 const FRAMES: [(&str, &[u8; 4]); 25] = [
@@ -73,7 +78,7 @@ pub fn add_to_library(flac: &Path, root: &Path, library: &Path) -> Result<bool> 
     if source == flac {
         convert(flac, &mp3)?;
     } else {
-        let part = mp3.with_extension("partial");
+        let part = mp3.with_extension(PARTIAL);
         let copied = fs::copy(source, &part).map_err(Into::into).and_then(|_| finish(source, &part, &mp3));
         clean_up(copied, &[&part])?;
     }
@@ -87,7 +92,7 @@ fn convert(flac: &Path, mp3: &Path) -> Result<()> {
     }
     let info = Flac::read(flac, true)?;
     let frames = frames(flac, &info)?;
-    let (audio, part) = (mp3.with_extension("audio.partial"), mp3.with_extension("partial"));
+    let (audio, part) = (mp3.with_extension("music-cleaner.audio"), mp3.with_extension(PARTIAL));
     let made = (|| {
         ffmpeg::encode_mp3(flac, &audio)?;
         let mut file = File::create(&part)?;
@@ -145,7 +150,9 @@ pub fn frames(path: &Path, flac: &Flac) -> Result<Vec<Frame>> {
             None => source.push((key, vec![value.clone()])),
         }
     }
-    for (number, total) in [("TRACKNUMBER", "TRACKTOTAL"), ("TRACKNUMBER", "TOTALTRACKS"), ("DISCNUMBER", "DISCTOTAL"), ("DISCNUMBER", "TOTALDISCS")] {
+    for (number, total) in
+        [("TRACKNUMBER", "TRACKTOTAL"), ("TRACKNUMBER", "TOTALTRACKS"), ("DISCNUMBER", "DISCTOTAL"), ("DISCNUMBER", "TOTALDISCS")]
+    {
         let single = |key| source.iter().position(|(k, values)| *k == key && values.len() == 1);
         if let (Some(n), Some(t)) = (single(number), single(total))
             && !source[n].1[0].contains('/')
@@ -177,7 +184,7 @@ pub fn frames(path: &Path, flac: &Flac) -> Result<Vec<Frame>> {
 
     let mut descriptions: Vec<String> = Vec::new();
     for picture in &flac.pictures {
-        let mut description = picture.description.clone();
+        let mut description = picture.description.replace('\0', ""); // a zero would end it early
         while descriptions.contains(&description) {
             description.push(' '); // ID3 needs a different description for each picture
         }
@@ -195,14 +202,21 @@ fn is_date(text: &str) -> bool {
 
 /// Move the file to the Recycle Bin or Trash, or to the "Removed fakes" folder on drives without one. Says where it went.
 pub fn remove(path: &Path, root: &Path) -> Result<String> {
-    if has_bin(path) {
-        _ = to_bin(path); // whatever went wrong, the folder below is the answer
-        if !path.exists() {
-            return Ok(if cfg!(windows) { "the Recycle Bin" } else { "the Trash" }.into());
+    let mut tries = 0;
+    loop {
+        if has_bin(path) {
+            _ = to_bin(path); // whatever went wrong, the folder below is the answer
+            if !path.exists() {
+                return Ok(if cfg!(windows) { "the Recycle Bin" } else { "the Trash" }.into());
+            }
         }
+        match set_aside(path, root) {
+            Ok(()) => return Ok(format!("\"{REMOVED}\"")),
+            Err(e) if tries == 30 => return Err(e),
+            Err(_) => tries += 1, // Windows refuses while something reads the file, such as our own spectrum or a virus scanner
+        }
+        thread::sleep(Duration::from_millis(100));
     }
-    set_aside(path, root)?;
-    Ok(format!("\"{REMOVED}\""))
 }
 
 fn set_aside(path: &Path, root: &Path) -> Result<()> {
@@ -276,7 +290,13 @@ mod windows_only {
             let job: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
             // ask before anything is destroyed instead of recycled, for example when it is too big for the bin
             job.SetOperationFlags(
-                FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOF_WANTNUKEWARNING | FOFX_ADDUNDORECORD | FOFX_EARLYFAILURE | FOFX_RECYCLEONDELETE,
+                FOF_NOCONFIRMATION
+                    | FOF_NOERRORUI
+                    | FOF_SILENT
+                    | FOF_WANTNUKEWARNING
+                    | FOFX_ADDUNDORECORD
+                    | FOFX_EARLYFAILURE
+                    | FOFX_RECYCLEONDELETE,
             )?;
             let file: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(path), None)?;
             job.DeleteItem(&file, None)?;
@@ -325,16 +345,35 @@ mod tests {
         let (song, mp3) = (folder.join("Sóng 100%.flac"), folder.join("Sóng 100%.mp3"));
         noise(&song, 4);
         let tags = [
-            "title=Tïtle", "ARTIST=A", "artist=B", "date=sometime in 1999", "tracknumber=3", "tracktotal=12", "discnumber=1/2",
-            "lyrics=one\ntwo", "comment=", "my custom=x", "my custom=y", "label=L", "organization=O", "album=AC/DC",
+            "title=Tïtle",
+            "ARTIST=A",
+            "artist=B",
+            "date=sometime in 1999",
+            "tracknumber=3",
+            "tracktotal=12",
+            "discnumber=1/2",
+            "lyrics=one\ntwo",
+            "comment=",
+            "my custom=x",
+            "my custom=y",
+            "label=L",
+            "organization=O",
+            "album=AC/DC",
         ];
-        tag(&song, &tags, &[(3, "", b"front"), (3, "", b"other")]);
+        tag(&song, &tags, &[(3, "\0", b"front"), (3, "", b"other")]);
         convert(&song, &mp3).unwrap();
 
         let made = id3::read(&mut File::open(&mp3).unwrap()).unwrap();
         for (id, expected) in [
-            (b"TIT2", vec!["Tïtle"]), (b"TPE1", vec!["A|B"]), (b"TRCK", vec!["3/12"]), (b"TPOS", vec!["1/2"]), (b"TALB", vec!["AC/DC"]),
-            (b"USLT", vec!["XXX|one\ntwo"]), (b"TPUB", vec!["L"]), (b"COMM", vec![]), (b"TDRC", vec![]),
+            (b"TIT2", vec!["Tïtle"]),
+            (b"TPE1", vec!["A|B"]),
+            (b"TRCK", vec!["3/12"]),
+            (b"TPOS", vec!["1/2"]),
+            (b"TALB", vec!["AC/DC"]),
+            (b"USLT", vec!["XXX|one\ntwo"]),
+            (b"TPUB", vec!["L"]),
+            (b"COMM", vec![]),
+            (b"TDRC", vec![]),
             (b"TXXX", vec!["DATE|sometime in 1999", "MY CUSTOM|x|y", "ORGANIZATION|O"]),
             (b"APIC", vec!["image/png|\u{3}|front", "image/png|\u{3} |other"]),
         ] {
@@ -370,8 +409,8 @@ mod tests {
         fs::write(&song, &whole).unwrap();
         fs::write(folder.join("a.mp3"), "mine").unwrap();
         assert!(replace(&song, &folder).unwrap_err().to_string().contains("already exists"));
-        fs::write(folder.join("a.partial"), "made").unwrap();
-        assert!(finish(&song, &folder.join("a.partial"), &folder.join("a.mp3")).is_err(), "the name was taken during the work");
+        fs::write(folder.join("a.x"), "made").unwrap();
+        assert!(finish(&song, &folder.join("a.x"), &folder.join("a.mp3")).is_err(), "the name was taken during the work");
         assert_eq!(fs::read(folder.join("a.mp3")).unwrap(), b"mine");
 
         let with_cue = folder.join("cue.flac");
@@ -421,6 +460,25 @@ mod tests {
     fn dates_that_fit_id3() {
         assert!(["1999", "1999-12", "1999-12-31", "1999-12-31T23:59"].iter().all(|d| is_date(d)));
         assert!(!["", "99", "1999-", "1999-1-5", "31.12.1999", "sometime in 1999", "1999-12-31T23:59:59Z"].iter().any(|d| is_date(d)));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_that_is_being_read_is_removed_a_moment_later() {
+        let folder = Folder::new("busy");
+        let song = folder.join("a.flac");
+        fs::write(&song, "x").unwrap();
+        let reader = std::os::windows::fs::OpenOptionsExt::share_mode(File::options().read(true), 1).open(&song).unwrap();
+        let letting_go = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(400));
+            drop(reader);
+        });
+        assert!(set_aside(&song, &folder).is_err(), "Windows refuses at first");
+        // SAFETY: only makes has_bin say no, for every test in this process; none of them needs the bin
+        unsafe { std::env::set_var("MUSIC_CLEANER_TEST", "1") };
+        remove(&song, &folder).unwrap();
+        letting_go.join().unwrap();
+        assert!(!song.exists() && folder.join(REMOVED).join("a.flac").exists());
     }
 
     #[cfg(windows)]

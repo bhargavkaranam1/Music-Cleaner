@@ -31,7 +31,7 @@ One crate, no workspace. Rust owns the songs and every change to a file; the pag
 FLAC and ID3 metadata are handled by hand, about 100 lines each. The `id3` crate drops a second front cover and splits
 "AC/DC" from older tags in two, and some FLACs have an ID3 block in front.
 
-## Done when
+## Checked against Python
 
-Verdicts equal Python's on all 171 real songs and 52 made fakes, and ID3 frames equal mutagen's for every real song.
-Then Python goes.
+The same verdict and reason on 171 real songs and 52 made fakes, and the same tags on every real song. The Python
+version is in the history up to commit `1a28a01`.

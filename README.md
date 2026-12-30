@@ -8,6 +8,10 @@ Finds FLACs that were made from MP3 or AAC files, shows their spectrum, converts
 - **Check**: the treble stops sharply, or there is too little to judge. Look at the spectrum and listen before you convert.
 - **Looks original**: no traces found. Fakes made from Ogg Vorbis or Opus, and some resampled AAC ones, can be missed.
 
+## Keyboard
+
+Every button shows its key, and `?` lists them all. The arrow keys move through the songs, `K` keeps one, `C` converts it and `Space` ticks it for later.
+
 ## MP3 library
 
 Tick songs (or "Tick all" under All songs), then "Add to MP3 library" and pick a separate folder. It gets a 320 kbps MP3 of each song with its tags, in the same subfolders. Your FLACs stay where they are. Songs already in the library are skipped, so you can run it again later. If a different song has the same name there, the app tells you and keeps the one in the library.
@@ -16,7 +20,7 @@ Tick songs (or "Tick all" under All songs), then "Add to MP3 library" and pick a
 
 Download them from the [latest release](https://github.com/bhargavkaranam1/Music-Cleaner/releases/latest).
 
-Every push builds and tests the Windows and Mac apps. Pushing a version tag such as `v0.1.0` also publishes them as a release. To build for the computer you are on, run `python -m pip install pyinstaller pillow`, then `python build.py`.
+Every push builds and tests the Windows and Mac apps. Pushing a version tag such as `v0.1.0` also publishes them as a release.
 
 The apps are not signed, so the first start needs one extra step:
 
@@ -25,11 +29,11 @@ The apps are not signed, so the first start needs one extra step:
 
 The apps include [FFmpeg](https://ffmpeg.org), which has its own (GPL) license.
 
-## Run from source
+## Build it yourself
 
-Needs Python 3.10 or newer. On Windows the app also needs Microsoft Edge WebView2, which Windows 11 already has.
+Needs [Rust](https://rustup.rs) and, on Windows, the Visual Studio C++ build tools. On Windows the app also needs Microsoft Edge WebView2, which Windows 11 already has.
 
-- Windows: `py -m venv .venv`, `.venv\Scripts\python -m pip install -r requirements.txt`, `.venv\Scripts\python app.py`
-- Mac (Python from python.org): `python3 -m venv .venv`, `.venv/bin/python -m pip install -r requirements.txt`, `.venv/bin/python app.py`
+1. Put an FFmpeg program at `ffmpeg/ffmpeg.exe` (Windows) or `ffmpeg/ffmpeg` (Mac). It is packed into the app.
+2. `cargo build --release` makes `target/release/music-cleaner.exe`. For a Mac app, run `npx @tauri-apps/cli@2 build --bundles app`.
 
-Self-checks: `python test_music_cleaner.py` and `python test_app.py`
+Checks: `cargo test`, and on Windows `cargo build` then `node tests/window.mjs`, which uses the real window. `PLAN.md` explains how the code is laid out.
