@@ -45,6 +45,10 @@ pub fn noise(path: &Path, seconds: u32) {
 
 /// Give a FLAC these comments and PNG pictures in place of its own.
 pub fn tag(path: &Path, comments: &[&str], pictures: &[(u32, &str, &[u8])]) {
+    tag_as(path, comments, pictures, "image/png");
+}
+
+pub fn tag_as(path: &Path, comments: &[&str], pictures: &[(u32, &str, &[u8])], mime: &str) {
     let song = fs::read(path).unwrap();
     let mut at = 42; // after "fLaC" and STREAMINFO
     loop {
@@ -61,7 +65,7 @@ pub fn tag(path: &Path, comments: &[&str], pictures: &[(u32, &str, &[u8])]) {
         [text("test"), (comments.len() as u32).to_le_bytes().to_vec(), comments.iter().flat_map(|c| text(c)).collect()].concat(),
     )];
     for (kind, description, data) in pictures {
-        blocks.push((6, [kind.to_be_bytes().to_vec(), big(b"image/png"), big(description.as_bytes()), vec![0; 16], big(data)].concat()));
+        blocks.push((6, [kind.to_be_bytes().to_vec(), big(mime.as_bytes()), big(description.as_bytes()), vec![0; 16], big(data)].concat()));
     }
     let mut out = song[..42].to_vec();
     out[4] &= 0x7f;

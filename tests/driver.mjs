@@ -7,7 +7,7 @@ export { sleep }
 
 export async function open(folder, port = 9333) {
   const app = spawn("target/debug/music-cleaner.exe", { stdio: "inherit", env: { ...process.env, MUSIC_CLEANER_TEST: folder,
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` } })
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --mute-audio` } })
   process.on("exit", () => app.kill())
   const closed = new Promise(done => app.on("exit", done))
   let page

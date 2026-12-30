@@ -42,6 +42,29 @@ impl Flac {
     }
 }
 
+/// The start of a FLAC with only what a player needs, and where its sound begins in the file. Players can refuse a
+/// whole song over its cover, for example when that does not say what kind of picture it is.
+pub fn bare_start(file: &mut (impl Read + Seek)) -> Result<(Vec<u8>, u64)> {
+    let start = id3::size_in_front(file)?;
+    file.seek(SeekFrom::Start(start))?;
+    let (mut bare, mut last) = (take::<4>(file)?.filter(|b| b == b"fLaC").context("This is not a valid FLAC file")?.to_vec(), 4);
+    loop {
+        let head = take::<4>(file)?.context("This is not a valid FLAC file")?;
+        let size = u32::from_be_bytes([0, head[1], head[2], head[3]]);
+        if matches!(head[0] & 0x7f, 0 | 3) {
+            last = bare.len(); // the format, or places to jump to
+            bare.extend([head[0] & 0x7f, head[1], head[2], head[3]]);
+            file.take(size.into()).read_to_end(&mut bare)?;
+        } else {
+            file.seek(SeekFrom::Current(size.into()))?;
+        }
+        if head[0] & 0x80 != 0 {
+            *bare.get_mut(last).context("This is not a valid FLAC file")? |= 0x80;
+            return Ok((bare, file.stream_position()?));
+        }
+    }
+}
+
 /// None when it is not a FLAC, or its metadata is damaged.
 fn parse(file: &mut (impl Read + Seek), with_pictures: bool) -> Result<Option<Flac>> {
     let start = id3::size_in_front(file)?; // some downloaders put an ID3 block in front
@@ -135,10 +158,15 @@ fn tags(body: &mut Fields, tags: &mut Vec<(String, String)>) -> Option<()> {
 fn picture(body: &mut Fields) -> Option<Picture> {
     let kind = body.big()? as u8;
     let size = body.big()? as usize;
-    let mime = body.text(size)?;
+    let mut mime = body.text(size)?;
     let size = body.big()? as usize;
     let description = body.text(size)?;
     body.bytes(16)?; // width, height, depth, colours
     let size = body.big()? as usize;
-    Some(Picture { kind, mime, description, data: body.bytes(size)?.to_vec() })
+    let data = body.bytes(size)?.to_vec();
+    if mime.is_empty() {
+        // some downloaders forget it, and players then skip the cover
+        mime = if data.starts_with(b"\x89PNG") { "image/png" } else { "image/jpeg" }.into();
+    }
+    Some(Picture { kind, mime, description, data })
 }

@@ -9,6 +9,9 @@
 <body>
 <svg hidden>
   <symbol id="note" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+  <symbol id="play-icon" viewBox="0 0 16 16"><path d="M5 3.500v9l7.500-4.500z" fill="currentColor"/></symbol>
+  <symbol id="pause-icon" viewBox="0 0 16 16"><path d="M5.500 3.500v9M10.500 3.500v9" stroke-width="2.500"/></symbol>
+  <symbol id="volume-icon" viewBox="0 0 16 16"><path d="M7.500 3.500 4.500 6H2v4h2.500l3 2.500zM10.500 6a3 3 0 0 1 0 4M12.500 4a6 6 0 0 1 0 8"/></symbol>
   <symbol id="tick" viewBox="0 0 12 12"><path d="M2.500 6.300 5 8.700l4.500-5"/></symbol>
   <symbol id="dash" viewBox="0 0 12 12"><path d="M3 6h6"/></symbol>
 </svg>
@@ -35,6 +38,7 @@
     <div class="verdict"><span class="dot" id="dot"></span><h3 id="verdict"></h3><button id="explain" class="quiet">How to read this</button></div>
     <p id="why"></p>
     <div id="plot"></div>
+    <div id="player"><button id="play" class="button"></button><input id="seek" type="range" min="0" max="1" step="any" value="0" aria-label="Position"><span id="clock" class="number"></span><label title="Volume"><svg><use href="#volume-icon"/></svg><input id="volume" type="range" min="0" max="1" step="any" aria-label="Volume"></label></div>
     <footer><button id="convert-one" class="button" title="Make an MP3 and bin the FLAC">Convert<kbd>C</kbd></button><button id="keep" class="button">Keep FLAC<kbd>K</kbd></button><button id="delete" class="button danger">Delete<kbd>Del</kbd></button></footer>
   </section>
 </div>
@@ -56,6 +60,8 @@
     <dt>Tick the song</dt><dd><kbd>Space</kbd></dd>
     <dt>Tick every song</dt><dd><kbd data-mod>A</kbd></dd>
     <dt>Untick every song</dt><dd><kbd>Esc</kbd></dd>
+    <dt>Play or pause</dt><dd><kbd>P</kbd></dd>
+    <dt>Back or ahead 5 seconds</dt><dd><kbd>←</kbd><kbd>→</kbd></dd>
     <dt>Convert the song</dt><dd><kbd>C</kbd></dd>
     <dt>Keep its FLAC</dt><dd><kbd>K</kbd></dd>
     <dt>Delete it</dt><dd><kbd>Del</kbd></dd>

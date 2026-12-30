@@ -11,6 +11,7 @@ One crate, no workspace. Rust owns the songs and every change to a file; the pag
 | `id3.rs` | read and write ID3 frames byte for byte | `mutagen.id3` |
 | `verdict.rs` | the verdict on a song | `music_cleaner.py` |
 | `convert.rs` | FLAC tags to ID3, checked MP3s, library, bin | `music_cleaner.py` |
+| `stream.rs` | hand a song to the page's player in pieces | new |
 | `app.rs` | songs, jobs, commands | `app.py` |
 | `main.rs` | window, self-test | `app.py` |
 

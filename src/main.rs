@@ -10,6 +10,7 @@ mod fixtures;
 mod flac;
 mod id3;
 mod spectrum;
+mod stream;
 mod verdict;
 
 use std::{
@@ -23,7 +24,12 @@ use std::{
 
 use anyhow::{Context, Result};
 use rfd::AsyncFileDialog;
-use tauri::{Manager, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, ipc, webview::Color};
+use tauri::{
+    Manager, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    http::{Response, StatusCode},
+    ipc,
+    webview::Color,
+};
 
 use app::{App, Event, say};
 
@@ -149,6 +155,20 @@ fn run() -> Result<i32> {
         .manage(songs.clone())
         .manage(Events(Mutex::new(Some(events))))
         .invoke_handler(tauri::generate_handler![listen, choose, keep, convert_many, convert_one, delete, library, cover, spectrum])
+        // song://localhost/12.flac is the file of song 12; the page cannot name any other
+        .register_asynchronous_uri_scheme_protocol("song", |context, request, page| {
+            let songs = context.app_handle().state::<Arc<App>>().inner().clone();
+            thread::spawn(move || {
+                let id = request.uri().path().trim_start_matches('/').split('.').next().and_then(|id| id.parse().ok());
+                let range = request.headers().get("range").and_then(|r| r.to_str().ok());
+                let answer = id.and_then(|id| songs.audio(id).ok()).and_then(|path| stream::answer(&path, range).ok());
+                page.respond(answer.unwrap_or_else(|| {
+                    let mut missing = Response::new(Vec::new());
+                    *missing.status_mut() = StatusCode::NOT_FOUND;
+                    missing
+                }));
+            });
+        })
         .setup(move |app| {
             let ready = app.path().app_local_data_dir().map_err(Into::into).and_then(|folder| ffmpeg::unpack(&folder.join("ffmpeg")));
             if let Err(e) = ready.and_then(|()| open_window(app)) {

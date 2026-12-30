@@ -233,6 +233,16 @@ impl App {
         if pictures.is_empty() { Vec::new() } else { pictures.swap_remove(front).data }
     }
 
+    /// The file to listen to: the FLAC, or the MP3 that took its place.
+    pub fn audio(&self, id: usize) -> Result<PathBuf> {
+        let song = self.song(id)?;
+        match song.verdict {
+            Verdict::Deleted => bail!("This song was deleted"),
+            Verdict::Converted => Ok(song.path.with_extension("mp3")),
+            _ => Ok(song.path),
+        }
+    }
+
     /// Two little-endian f32 in kHz, the top of the picture and where the treble stops (or 0), then one byte per pixel.
     pub fn spectrum(&self, id: usize, width: usize, height: usize) -> Result<Vec<u8>> {
         let song = self.song(id)?;
@@ -447,6 +457,7 @@ mod tests {
         let (songs, status) = wait(&events);
         assert_eq!((songs[0].verdict, &*status), (Verdict::Error, "Converted 0 songs, 1 failed, see Errors"));
         assert!(root.join("fake.flac").exists());
+        assert_eq!((app.audio(1).unwrap(), app.audio(9).is_err()), (root.join("fake.flac"), true));
         assert!(app.can_scan(), "every song was given back");
         app.finish();
         app.convert_one(1);

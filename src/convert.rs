@@ -384,6 +384,16 @@ mod tests {
     }
 
     #[test]
+    fn a_cover_without_a_type_gets_one() {
+        let folder = Folder::new("mime");
+        let song = folder.join("a.flac");
+        noise(&song, 2);
+        crate::fixtures::tag_as(&song, &[], &[(3, "", b"\x89PNG"), (4, "", b"\xff\xd8")], "");
+        let types: Vec<_> = Flac::read(&song, true).unwrap().pictures.into_iter().map(|p| p.mime).collect();
+        assert_eq!(types, ["image/png", "image/jpeg"]);
+    }
+
+    #[test]
     fn tags_in_front_are_carried_over() {
         let folder = Folder::new("id3");
         let song = folder.join("a.flac");

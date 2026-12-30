@@ -19,7 +19,7 @@ let untouched = false, began = 0  // untouched: until the person does something,
 const panel = document.querySelector("section")
 const rows = new Map(), covers = new Map(), art = new Map(), spectra = new Map(), working = new Set()
 const calm = matchMedia("(prefers-reduced-motion: reduce)")
-const { invoke, Channel } = window.__TAURI__.core
+const { invoke, Channel, convertFileSrc } = window.__TAURI__.core
 const many = n => n === 1 ? "1 song" : n + " songs"
 const time = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0")
 
@@ -245,6 +245,7 @@ function select(id, quick, clicked) {
   }
   if (id === shown) return drawRows()
   shown = id
+  cue()
   drawRows()
   drawSong()
   const song = songs.get(id)
@@ -298,6 +299,7 @@ function drawActions() {
   $("convert-one").disabled = !open || song.verdict === ERROR
   $("keep").disabled = !open || song.verdict === "Kept"
   $("delete").disabled = !open
+  $("play").disabled = $("seek").disabled = !song?.length || song.verdict === "Deleted"
 }
 
 function spectrum(id) {
@@ -347,11 +349,6 @@ function drawSpectrum(song, found) {
     mark.style.cssText = `right: calc(100% + 8px); top: calc(${100 - 100 * khz / found.top}% - 6px)`
     marks.push(mark)
   }
-  for (const [part, spot] of [[0, "left: 0"], [.5, "left: 50%; transform: translateX(-50%)"], [1, "right: 0"]]) {
-    const mark = el("em", "number", time(song.length * part))
-    mark.style.cssText = `top: calc(100% + 8px); ${spot}`
-    marks.push(mark)
-  }
   if (found.cutoff) {
     const line = el("div"), high = 100 - 100 * found.cutoff / found.top
     line.id = "ceiling"
@@ -360,7 +357,108 @@ function drawSpectrum(song, found) {
     line.append(el("span", "number", `Treble stops at ${found.cutoff.toFixed(1)} kHz`))
     marks.push(line)
   }
-  fill($("plot"), found.canvas, ...marks)
+  fill($("plot"), found.canvas, ...marks, head)
+}
+
+// Listen. The player always belongs to the shown song; while it plays, the next song you open plays too
+
+const audio = new Audio(), head = el("div")
+head.id = "head"
+audio.volume = localStorage.volume ?? 1
+
+function level(slider, value) {
+  slider.value = value
+  slider.style.setProperty("--at", value)
+}
+
+function drawPlayer() {
+  const length = songs.get(shown)?.length ?? 0, at = length && Math.min(1, audio.currentTime / length), use = $("play").querySelector("use")
+  level($("seek"), at)
+  head.style.transform = `translateX(${at * 100}%)`
+  head.hidden = !at
+  put($("clock"), audio.error ? "This song cannot be played" : `${time(audio.currentTime)} / ${time(length)}`)
+  const wanted = audio.paused ? "#play-icon" : "#pause-icon"
+  if (use.getAttribute("href") !== wanted) {
+    use.setAttribute("href", wanted)
+    $("play").title = (audio.paused ? "Play" : "Pause") + " (P)"
+    $("play").setAttribute("aria-label", audio.paused ? "Play" : "Pause")
+  }
+  cancelAnimationFrame(drawPlayer.next)
+  if (!audio.paused) drawPlayer.next = requestAnimationFrame(drawPlayer)
+}
+
+// Loads the song from `at` seconds. After a conversion that is the MP3
+function load(at) {
+  const song = songs.get(shown)
+  audio.src = convertFileSrc(shown + (song.verdict === "Converted" ? ".mp3" : ".flac"), "song")
+  audio.currentTime = at
+  if (navigator.mediaSession) navigator.mediaSession.metadata = new MediaMetadata({ title: song.title, artist: song.artist, album: song.album })
+}
+
+function play(at) {
+  if (!songs.get(shown)?.length || $("play").disabled) return
+  if (!audio.src || audio.error) load(at ?? 0)
+  else if (at !== undefined) audio.currentTime = at
+  audio.play().catch(() => {})  // moved on before it began, or audio.error says why
+}
+
+function unload() {
+  clearTimeout(cue.wait)
+  audio.pause()
+  audio.removeAttribute("src")
+  audio.load()
+}
+
+function cue() {
+  const on = !audio.paused || cue.waiting
+  unload()
+  cue.waiting = on && shown !== null
+  if (cue.waiting) cue.wait = setTimeout(() => { cue.waiting = false; play() }, 150)  // not for songs passed over with the arrow keys
+  drawPlayer()
+}
+
+// The file behind the player was replaced by an MP3, or is gone
+function changed(song, before) {
+  if (song.verdict === before || !GONE.includes(song.verdict) || !audio.src) return
+  const at = audio.currentTime, on = !audio.paused
+  unload()
+  if (song.verdict === "Converted") {
+    load(at)
+    if (on) play()
+  }
+  drawPlayer()
+}
+
+for (const kind of ["play", "pause", "seeked", "ended", "error", "emptied"]) audio.addEventListener(kind, drawPlayer)
+$("play").append(icon(""))
+drawPlayer()
+level($("volume"), audio.volume)
+$("volume").oninput = () => {
+  audio.volume = localStorage.volume = $("volume").value
+  level($("volume"), audio.volume)
+}
+$("seek").oninput = () => seek($("seek").value)
+for (const slider of [$("seek"), $("volume")]) slider.onpointerup = () => $("scroll").focus({ preventScroll: true })  // so the arrow keys go on with the songs
+
+function seek(part) {
+  const at = Math.min(.999, Math.max(0, part)) * songs.get(shown).length
+  if (!audio.src) load(at)
+  else audio.currentTime = at
+  drawPlayer()
+}
+
+// A click in the spectrum plays from there, and dragging moves along
+$("plot").onpointerdown = event => {
+  if (event.button || $("play").disabled || !$("plot").querySelector("canvas")) return
+  untouched = false
+  $("plot").setPointerCapture(event.pointerId)
+  $("plot").onpointermove(event)
+  play()
+}
+$("plot").onpointermove = event => {
+  if (!$("plot").hasPointerCapture(event.pointerId)) return
+  const box = $("plot").getBoundingClientRect()
+  seek((event.clientX - box.left) / box.width)
 }
 
 // Decide
@@ -378,6 +476,7 @@ function ask(title, text, yes, safe) {
 }
 
 const actions = {
+  "play": () => audio.paused ? play() : audio.pause(),
   "choose": () => invoke("choose"),
   "rescan": () => invoke("choose"),
   "clear": () => setTicks([...ticks], false),
@@ -432,18 +531,21 @@ $("scroll").onscroll = () => drawRows(true)
 $("scroll").onwheel = $("scroll").onpointerdown = () => { untouched = false }
 
 // Every key presses the button that shows it, so a key can never do what its button would refuse
-const KEYS = { c: "convert-one", k: "keep", Delete: "delete", Backspace: "delete", l: "library", "?": "help", Escape: "clear" }
+const KEYS = { p: "play", c: "convert-one", k: "keep", Delete: "delete", Backspace: "delete", l: "library", "?": "help", Escape: "clear" }
 const WITH_MOD = { o: "rescan", a: "tick-all", Enter: "convert" }
 document.onkeydown = event => {
   const mod = MAC ? event.metaKey : event.ctrlKey, key = event.key.length === 1 ? event.key.toLowerCase() : event.key
   if (event.altKey || document.querySelector("dialog[open]")) return
   if ($("app").hidden) { if (mod && key === "o") $("choose").click(); return }
-  const at = list.findIndex(s => s.id === shown), page = Math.floor($("scroll").clientHeight / ROW) - 1
+  const step = mod ? 0 : { ArrowLeft: -5, ArrowRight: 5 }[key], at = list.findIndex(s => s.id === shown), page = Math.floor($("scroll").clientHeight / ROW) - 1
+  if (step && event.target.type === "range") return  // the slider moves by itself
   const to = mod ? undefined : { ArrowDown: at + 1, ArrowUp: at - 1, PageDown: at + page, PageUp: at - page, Home: 0, End: list.length - 1 }[key]
   const button = mod ? WITH_MOD[key] : KEYS[key]
   if (to !== undefined) {
     untouched = false
     if (list.length) select(list[Math.min(list.length - 1, Math.max(0, to))].id, event.repeat)
+  } else if (step) {
+    if (!$("play").disabled) seek((audio.currentTime + step) / songs.get(shown).length)
   } else if (button) {
     if (!event.repeat && $(button).checkVisibility({ visibilityProperty: true })) $(button).click()  // holding a key down decides one song, not many
   } else if (!mod && TABS[key - 1]) openTab(TABS[key - 1])
@@ -481,7 +583,9 @@ function hear(event) {
     working.add(event.id)
     if (event.id === shown) drawSong()
   } else if (event.kind === "song") {
+    const before = songs.get(event.id)?.verdict
     songs.set(event.id, event)
+    if (event.id === shown) changed(event, before)
     working.delete(event.id)
     if (!event.new) spectra.delete(event.id)
     if (event.new ? event.verdict === FAKE : event.problem) ticks.add(event.id)

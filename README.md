@@ -8,9 +8,13 @@ Finds FLACs that were made from MP3 or AAC files, shows their spectrum, converts
 - **Check**: the treble stops sharply, or there is too little to judge. Look at the spectrum and listen before you convert.
 - **Looks original**: no traces found. Fakes made from Ogg Vorbis or Opus, and some resampled AAC ones, can be missed.
 
+## Listen
+
+Play a song under its spectrum, or click anywhere in the spectrum to hear it from there. While music plays, the next song you open plays too. After a conversion you hear the new MP3.
+
 ## Keyboard
 
-Every button shows its key, and `?` lists them all. The arrow keys move through the songs, `K` keeps one, `C` converts it and `Space` ticks it for later.
+Press `?` for all keys. The arrow keys move through the songs, `P` plays one, `K` keeps it, `C` converts it and `Space` ticks it for later.
 
 ## MP3 library
 
