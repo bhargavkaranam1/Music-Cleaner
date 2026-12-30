@@ -547,7 +547,8 @@ document.onkeydown = event => {
   } else if (step) {
     if (!$("play").disabled) seek((audio.currentTime + step) / songs.get(shown).length)
   } else if (button) {
-    if (!event.repeat && $(button).checkVisibility({ visibilityProperty: true })) $(button).click()  // holding a key down decides one song, not many
+    // a narrow window has no room for the untick button, but its key still works
+    if (!event.repeat && (button === "clear" || $(button).checkVisibility({ visibilityProperty: true }))) $(button).click()  // holding a key down decides one song, not many
   } else if (!mod && TABS[key - 1]) openTab(TABS[key - 1])
   else if (key === " " && event.target.tagName !== "BUTTON") {
     untouched = false

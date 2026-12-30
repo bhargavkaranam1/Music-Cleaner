@@ -36,6 +36,13 @@ jobs:
       - run: rustup update stable && rustup default stable
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+      - name: Let the window test connect  # as administrator, WebView2 ignores the variable that tests/driver.mjs sets
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item $key -Force | Out-Null
+          Set-ItemProperty $key 'music-cleaner.exe' '--remote-debugging-port=9333 --mute-audio'
       - name: Test the window
         if: runner.os == 'Windows'
         run: cargo build --locked && node tests/window.mjs

@@ -35,6 +35,7 @@ export async function open(folder, port = 9333) {
     if (exceptionDetails) throw Error(code + "\n" + (exceptionDetails.exception?.description ?? exceptionDetails.text))
     return result.value
   }
+  while (!await js("document.readyState === 'complete' && location.host === 'tauri.localhost'").catch(() => false)) await sleep(50)
   const mouse = (type, x, y) => send("Input.dispatchMouseEvent", { type, x, y, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) })
   const spot = target => js(`(() => { const r = document.querySelector(${JSON.stringify(target)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
   return {
